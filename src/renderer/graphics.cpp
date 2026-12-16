@@ -9,12 +9,13 @@
 #include "renderer/render_chain.hpp"
 #include "renderer/ui/ui.hpp"
 
-#include <filesystem>
-#include <fstream>
 #include <imgui/addons/imgui_notify.h>
 #include <intrin.h>
 #include <tlhelp32.h>
 #include <wincodec.h>
+
+#include <filesystem>
+#include <fstream>
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -78,22 +79,38 @@ std::string module::core::graphics::c_graphics::get_toggle_key_name(UINT vk)
 {
     switch (vk)
     {
-    case VK_INSERT: return "Insert";
-    case VK_DELETE: return "Delete";
-    case VK_HOME: return "Home";
-    case VK_END: return "End";
-    case VK_PRIOR: return "PageUp";
-    case VK_NEXT: return "PageDown";
-    case VK_RSHIFT: return "Right Shift";
-    case VK_LSHIFT: return "Left Shift";
-    case VK_SHIFT: return "Shift";
-    case VK_RCONTROL: return "Right Ctrl";
-    case VK_CONTROL: return "Ctrl";
-    case VK_RMENU: return "Right Alt";
-    case VK_MENU: return "Alt";
-    case VK_TAB: return "Tab";
-    case VK_OEM_3: return "~";
-    default: break;
+    case VK_INSERT:
+        return "Insert";
+    case VK_DELETE:
+        return "Delete";
+    case VK_HOME:
+        return "Home";
+    case VK_END:
+        return "End";
+    case VK_PRIOR:
+        return "PageUp";
+    case VK_NEXT:
+        return "PageDown";
+    case VK_RSHIFT:
+        return "Right Shift";
+    case VK_LSHIFT:
+        return "Left Shift";
+    case VK_SHIFT:
+        return "Shift";
+    case VK_RCONTROL:
+        return "Right Ctrl";
+    case VK_CONTROL:
+        return "Ctrl";
+    case VK_RMENU:
+        return "Right Alt";
+    case VK_MENU:
+        return "Alt";
+    case VK_TAB:
+        return "Tab";
+    case VK_OEM_3:
+        return "~";
+    default:
+        break;
     }
     if (vk >= VK_F1 && vk <= VK_F12)
         return "F" + std::to_string(vk - VK_F1 + 1);
@@ -931,8 +948,8 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
             }
         }
         const UINT toggle_vk = get_toggle_key();
-        const bool is_toggle = (wparam == toggle_vk) || (toggle_vk == VK_INSERT && (wparam == VK_END || wparam == VK_F2)) ||
-                               (wparam == VK_END);
+        const bool is_toggle = (wparam == toggle_vk) ||
+                               (toggle_vk == VK_INSERT && (wparam == VK_END || wparam == VK_F2)) || (wparam == VK_END);
         if (is_toggle && FeatureGates::InternalUI())
         {
             show_ui = !show_ui;

@@ -64,8 +64,7 @@ void CollectScriptsInDir(const std::filesystem::path& dir, std::vector<std::file
         if (IsScriptFile(It->path()))
             local.push_back(It->path());
     }
-    std::sort(local.begin(), local.end(),
-              [](const std::filesystem::path& A, const std::filesystem::path& B)
+    std::sort(local.begin(), local.end(), [](const std::filesystem::path& A, const std::filesystem::path& B)
               { return A.filename().native() < B.filename().native(); });
     out.insert(out.end(), local.begin(), local.end());
 }
@@ -147,8 +146,7 @@ std::size_t AutoExec::RunForCurrentGame(uint64_t placeId)
             std::string Source;
             if (!ReadScriptFile(ScriptPath, Source))
             {
-                LOG_WARN("AutoExec", "Skipping unreadable or empty script: %s",
-                         FileNameForLog(ScriptPath).c_str());
+                LOG_WARN("AutoExec", "Skipping unreadable or empty script: %s", FileNameForLog(ScriptPath).c_str());
                 continue;
             }
 
@@ -187,7 +185,8 @@ std::vector<AutoExec::ScriptEntry> AutoExec::ListScripts(uint64_t currentPlaceId
             return;
 
         std::vector<ScriptEntry> local;
-        for (std::filesystem::directory_iterator It(dir, std::filesystem::directory_options::skip_permission_denied, ec),
+        for (std::filesystem::directory_iterator
+                 It(dir, std::filesystem::directory_options::skip_permission_denied, ec),
              End;
              !ec && It != End; It.increment(ec))
         {
