@@ -4161,10 +4161,10 @@ void module::core::graphics::ui::c_ui::draw()
                             const float input_w = ImMin(220.0f * scale, (w - card_pad * 2.0f) * 0.48f);
                             const float input_h = 30.0f * scale;
                             const float clip_w = w - card_pad * 2.0f - input_w - 12.0f * scale;
-                            sdl->PushClipRect(ImVec2(x + card_pad, top + 6.0f * scale),
-                                              ImVec2(x + card_pad + (clip_w > 80.0f * scale ? clip_w : 80.0f * scale),
-                                                     top + row_h),
-                                              true);
+                            sdl->PushClipRect(
+                                ImVec2(x + card_pad, top + 6.0f * scale),
+                                ImVec2(x + card_pad + (clip_w > 80.0f * scale ? clip_w : 80.0f * scale), top + row_h),
+                                true);
                             sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, title);
                             sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted, desc);
                             sdl->PopClipRect();
@@ -4188,8 +4188,7 @@ void module::core::graphics::ui::c_ui::draw()
                         };
 
                         auto si_multiline_row = [&](const char* id, const char* title, const char* desc, char* buf,
-                                                    size_t buf_sz, std::string& target, float top,
-                                                    bool last) -> bool
+                                                    size_t buf_sz, std::string& target, float top, bool last) -> bool
                         {
                             const float ml_row_h = 92.0f * scale;
                             const float box_w = w - card_pad * 2.0f;
@@ -4218,10 +4217,10 @@ void module::core::graphics::ui::c_ui::draw()
                         {
                             const float slider_w = ImMin(190.0f * scale, (w - card_pad * 2.0f) * 0.42f);
                             const float clip_w = w - card_pad * 2.0f - slider_w - 12.0f * scale;
-                            sdl->PushClipRect(ImVec2(x + card_pad, top + 6.0f * scale),
-                                              ImVec2(x + card_pad + (clip_w > 80.0f * scale ? clip_w : 80.0f * scale),
-                                                     top + row_h),
-                                              true);
+                            sdl->PushClipRect(
+                                ImVec2(x + card_pad, top + 6.0f * scale),
+                                ImVec2(x + card_pad + (clip_w > 80.0f * scale ? clip_w : 80.0f * scale), top + row_h),
+                                true);
                             sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, title);
                             sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted, desc);
                             sdl->PopClipRect();
@@ -4269,8 +4268,7 @@ void module::core::graphics::ui::c_ui::draw()
                             const float top = y;
                             const float card_h = 100.0f * scale;
                             card(card_h);
-                            sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary,
-                                         "Quick profiles");
+                            sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, "Quick profiles");
                             sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted,
                                          "Frame-budget presets; changes apply on the next saveinstance() call.");
                             const float preset_w = 68.0f * scale;
@@ -4318,8 +4316,8 @@ void module::core::graphics::ui::c_ui::draw()
                                 si_flush_save();
                             ry += row_h;
                             if (toggle_row("##si_add_timestamp", "Add timestamp",
-                                           "Append _YYYY-MM-DD_HH-MM-SS to generated file names",
-                                           &si_cfg.addTimestamp, ry, false))
+                                           "Append _YYYY-MM-DD_HH-MM-SS to generated file names", &si_cfg.addTimestamp,
+                                           ry, false))
                                 si_flush_save();
                             ry += row_h;
                             if (toggle_row("##si_unique_names", "Unique file names",
@@ -4342,9 +4340,8 @@ void module::core::graphics::ui::c_ui::draw()
                                          sizeof(si_custom_name), si_cfg.customFileName, ry, false);
                             ry += row_h;
                             si_input_row("##si_subfolder", "Output subfolder",
-                                         "Relative folder inside workspace (empty = workspace root)",
-                                         "workspace root", si_subfolder, sizeof(si_subfolder),
-                                         si_cfg.outputSubfolder, ry, true);
+                                         "Relative folder inside workspace (empty = workspace root)", "workspace root",
+                                         si_subfolder, sizeof(si_subfolder), si_cfg.outputSubfolder, ry, true);
                             y = top + card_h;
                         }
 
@@ -4355,8 +4352,8 @@ void module::core::graphics::ui::c_ui::draw()
                             card(card_h);
                             float ry = top + 4.0f * scale;
                             if (toggle_row("##si_decompile", "Decompile scripts",
-                                           "Decompile script bytecode during save (slower)",
-                                           &si_cfg.decompileScripts, ry, false))
+                                           "Decompile script bytecode during save (slower)", &si_cfg.decompileScripts,
+                                           ry, false))
                                 si_flush_save();
                             ry += row_h;
                             si_slider_row("##si_decompile_limit", "Decompile limit",
@@ -4365,12 +4362,12 @@ void module::core::graphics::ui::c_ui::draw()
                             ry += row_h;
                             si_input_row("##si_decompiler_flags", "Decompiler flags",
                                          "Optional x-decompile-flags value used when decompiling", "optional flags",
-                                         si_decompiler_flags, sizeof(si_decompiler_flags),
-                                         si_cfg.decompilerFlags, ry, false);
+                                         si_decompiler_flags, sizeof(si_decompiler_flags), si_cfg.decompilerFlags, ry,
+                                         false);
                             ry += row_h;
                             if (toggle_row("##si_save_players", "Save Players service",
-                                           "Include the Players service and its children",
-                                           &si_cfg.savePlayers, ry, false))
+                                           "Include the Players service and its children", &si_cfg.savePlayers, ry,
+                                           false))
                                 si_flush_save();
                             ry += row_h;
                             if (toggle_row("##si_save_characters", "Save player characters",
@@ -4379,8 +4376,8 @@ void module::core::graphics::ui::c_ui::draw()
                                 si_flush_save();
                             ry += row_h;
                             if (toggle_row("##si_save_nil", "Save nil instances",
-                                           "Include instances from getnilinstances()",
-                                           &si_cfg.saveNilInstances, ry, false))
+                                           "Include instances from getnilinstances()", &si_cfg.saveNilInstances, ry,
+                                           false))
                                 si_flush_save();
                             ry += row_h;
                             if (toggle_row("##si_ignore_archivable", "Skip non-Archivable",
@@ -4388,8 +4385,8 @@ void module::core::graphics::ui::c_ui::draw()
                                            false))
                                 si_flush_save();
                             ry += row_h;
-                            if (toggle_row("##si_noscripts", "Omit scripts",
-                                           "Skip all script instances entirely", &si_cfg.noscripts, ry, true))
+                            if (toggle_row("##si_noscripts", "Omit scripts", "Skip all script instances entirely",
+                                           &si_cfg.noscripts, ry, true))
                                 si_flush_save();
                             y = top + card_h;
                         }
@@ -4427,19 +4424,16 @@ void module::core::graphics::ui::c_ui::draw()
                                 si_flush_save();
                             ry += row_h;
                             si_multiline_row("##si_ignore_names", "Ignore instance names",
-                                             "Exact instance.Name matches, comma or newline separated",
-                                             si_ignore_names, sizeof(si_ignore_names), si_cfg.ignoreNames, ry,
-                                             false);
+                                             "Exact instance.Name matches, comma or newline separated", si_ignore_names,
+                                             sizeof(si_ignore_names), si_cfg.ignoreNames, ry, false);
                             ry += ml_row_h;
                             si_multiline_row("##si_ignore_classes", "Ignore classes",
-                                             "Exact ClassName matches (whole subtrees skipped)",
-                                             si_ignore_classes, sizeof(si_ignore_classes), si_cfg.ignoreClasses,
-                                             ry, false);
+                                             "Exact ClassName matches (whole subtrees skipped)", si_ignore_classes,
+                                             sizeof(si_ignore_classes), si_cfg.ignoreClasses, ry, false);
                             ry += ml_row_h;
                             si_multiline_row("##si_skip_props", "Extra skipped properties",
-                                             "Exact property names to omit, comma or newline separated",
-                                             si_skip_props, sizeof(si_skip_props), si_cfg.skipProperties, ry,
-                                             true);
+                                             "Exact property names to omit, comma or newline separated", si_skip_props,
+                                             sizeof(si_skip_props), si_cfg.skipProperties, ry, true);
                             y = top + card_h;
                         }
 
@@ -4450,20 +4444,19 @@ void module::core::graphics::ui::c_ui::draw()
                             card(card_h);
                             float ry = top + 4.0f * scale;
                             si_slider_row("##si_chunk_max", "Frame budget max",
-                                          "Maximum Lua time per frame while saving (ms)", &si_cfg.chunkMaxMs, 8,
-                                          200, "%d ms", ry, false);
+                                          "Maximum Lua time per frame while saving (ms)", &si_cfg.chunkMaxMs, 8, 200,
+                                          "%d ms", ry, false);
                             ry += row_h;
                             si_slider_row("##si_chunk_step", "Budget ramp",
-                                          "Milliseconds added each chunk until the cap", &si_cfg.chunkStepMs, 0,
-                                          20, "%d ms", ry, false);
+                                          "Milliseconds added each chunk until the cap", &si_cfg.chunkStepMs, 0, 20,
+                                          "%d ms", ry, false);
                             ry += row_h;
-                            si_slider_row("##si_chunk_start", "Initial budget",
-                                          "First chunk time budget (ms)", &si_cfg.chunkStartMs, 4, 80, "%d ms", ry,
-                                          false);
+                            si_slider_row("##si_chunk_start", "Initial budget", "First chunk time budget (ms)",
+                                          &si_cfg.chunkStartMs, 4, 80, "%d ms", ry, false);
                             ry += row_h;
                             si_slider_row("##si_timeout", "Slow-instance timeout",
-                                          "Skip an instance taking longer than this (ms)",
-                                          &si_cfg.instanceTimeoutMs, 100, 10000, "%d ms", ry, false);
+                                          "Skip an instance taking longer than this (ms)", &si_cfg.instanceTimeoutMs,
+                                          100, 10000, "%d ms", ry, false);
                             ry += row_h;
                             if (toggle_row("##si_progress_window", "Progress window",
                                            "Show the floating ORION SAVE INSTANCE window with cancel button",
@@ -4473,8 +4466,9 @@ void module::core::graphics::ui::c_ui::draw()
                         }
 
                         y += 10.0f * scale;
-                        sdl->AddText(ImVec2(x + 2.0f * scale, y), kTextMuted,
-                                     "Settings persist in saveinstance.json next to tabs.json and apply to the next save.");
+                        sdl->AddText(
+                            ImVec2(x + 2.0f * scale, y), kTextMuted,
+                            "Settings persist in saveinstance.json next to tabs.json and apply to the next save.");
                         y += GetFontSize() + 6.0f * scale;
 
                         if (si_dirty &&

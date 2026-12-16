@@ -1802,8 +1802,7 @@ static bool rbxl_resolve_save_target(std::string& relativePath, std::wstring& ou
     std::wstring fullPath(fullPathBuf);
     if (uniqueNames)
     {
-        auto exists = [](const std::wstring& p)
-        { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; };
+        auto exists = [](const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; };
         if (exists(fullPath))
         {
             const size_t slash = fullPath.find_last_of(L"\\/");
@@ -1843,8 +1842,8 @@ static std::string sanitize_file_stem(const std::string& raw)
     for (char rawChar : raw)
     {
         const unsigned char ch = static_cast<unsigned char>(rawChar);
-        const bool bad = ch < 0x20 || ch == 0x7F || ch == '<' || ch == '>' || ch == ':' || ch == '"' ||
-                         ch == '/' || ch == '\\' || ch == '|' || ch == '?' || ch == '*';
+        const bool bad = ch < 0x20 || ch == 0x7F || ch == '<' || ch == '>' || ch == ':' || ch == '"' || ch == '/' ||
+                         ch == '\\' || ch == '|' || ch == '?' || ch == '*';
         sanitized.push_back(bad ? '_' : static_cast<char>(ch));
     }
     while (!sanitized.empty() && (sanitized.front() == ' ' || sanitized.front() == '\t'))
@@ -1879,8 +1878,8 @@ static std::string sanitize_relative_subfolder(const std::string& raw)
         for (char rawChar : seg)
         {
             const unsigned char ch = static_cast<unsigned char>(rawChar);
-            const bool bad = ch < 0x20 || ch == 0x7F || ch == '<' || ch == '>' || ch == ':' || ch == '"' ||
-                             ch == '|' || ch == '?' || ch == '*';
+            const bool bad = ch < 0x20 || ch == 0x7F || ch == '<' || ch == '>' || ch == ':' || ch == '"' || ch == '|' ||
+                             ch == '?' || ch == '*';
             clean.push_back(bad ? '_' : static_cast<char>(rawChar));
         }
         while (!clean.empty() && (clean.back() == '.' || clean.back() == ' '))
@@ -2004,12 +2003,11 @@ int saveinstance(lua_State* L)
             {
                 try
                 {
-                    const httplib::Headers apiHeaders = {{"Accept", "application/json"},
-                                                          {"User-Agent", "Mozilla/5.0"}};
+                    const httplib::Headers apiHeaders = {{"Accept", "application/json"}, {"User-Agent", "Mozilla/5.0"}};
                     const std::string universeUrl =
                         "https://apis.roblox.com/universes/v1/places/" + std::to_string(placeId) + "/universe";
-                    auto universeRes = module::core::environment::c_http::do_request(
-                        module::core::environment::H_GET, universeUrl, apiHeaders, "", "");
+                    auto universeRes = module::core::environment::c_http::do_request(module::core::environment::H_GET,
+                                                                                     universeUrl, apiHeaders, "", "");
                     if (universeRes.success && universeRes.status_code == 200)
                     {
                         auto universeJson = nlohmann::json::parse(universeRes.body);
