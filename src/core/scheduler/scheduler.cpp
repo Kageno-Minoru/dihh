@@ -17,6 +17,7 @@
 #include "core/diagnostics/log.hpp"
 #include "core/execution/execution.hpp"
 #include "core/features/feature_gates.hpp"
+#include "core/instances/instance_manager.hpp"
 #include "core/globals.hpp"
 #include "core/roblox/security/xorstr.hpp"
 #include "renderer/ui/ui.hpp"
@@ -388,11 +389,23 @@ static void DrainExecutionQueue(lua_State* L)
         InvokeExecutionCallback(Completion.first, Completion.second);
 }
 
+static void RefreshInstanceSessionInfo(lua_State* L, uint64_t* outPlaceId = nullptr);
+
 int ScriptsHandler(lua_State* L)
 {
     lua_State* BoundExecutorThread = static_cast<lua_State*>(lua_touserdata(L, lua_upvalueindex(1)));
     if (!BoundExecutorThread || BoundExecutorThread != Shared::ExploitThread)
         return 0;
+
+    static ULONGLONG s_lastSessionPollMs = 0;
+    const ULONGLONG nowMs = GetTickCount64();
+    if (nowMs - s_lastSessionPollMs >= 2000)
+    {
+        s_lastSessionPollMs = nowMs;
+        const auto self = Instances::GetSelf();
+        if (self.username.empty() || self.placeId == 0 || self.jobId.empty())
+            RefreshInstanceSessionInfo(BoundExecutorThread, nullptr);
+    }
 
     DrainExecutionQueue(BoundExecutorThread);
 
@@ -907,6 +920,82 @@ static void DispatchTeleportQueue()
                                             "if __orion_dispatch_tp then __orion_dispatch_tp() end"));
 }
 
+static void RefreshInstanceSessionInfo(lua_State* L, uint64_t* outPlaceId)
+{
+    if (!L)
+        return;
+
+    uint64_t placeId = 0;
+    std::string jobId;
+    std::string username;
+
+    const int top = lua_gettop(L);
+    lua_getglobal(L, "game");
+    if (!lua_isnil(L, -1))
+    {
+        auto readField = [&](int objIdx, const char* name) -> bool
+        {
+            lua_pushcfunction(
+                L,
+                [](lua_State* S) -> int
+                {
+                    lua_getfield(S, 1, lua_tostring(S, 2));
+                    return 1;
+                },
+                "__orion_session_get");
+            lua_pushvalue(L, objIdx);
+            lua_pushstring(L, name);
+            if (lua_pcall(L, 2, 1, 0) != LUA_OK)
+            {
+                lua_pop(L, 1);
+                return false;
+            }
+            return true;
+        };
+
+        const int gameIdx = lua_gettop(L);
+        if (readField(gameIdx, "PlaceId"))
+        {
+            if (lua_isnumber(L, -1))
+                placeId = static_cast<uint64_t>(lua_tonumber(L, -1));
+            lua_pop(L, 1);
+        }
+        if (readField(gameIdx, "JobId"))
+        {
+            if (lua_isstring(L, -1))
+                jobId = lua_tostring(L, -1);
+            lua_pop(L, 1);
+        }
+        if (readField(gameIdx, "Players"))
+        {
+            if (!lua_isnil(L, -1))
+            {
+                const int playersIdx = lua_gettop(L);
+                if (readField(playersIdx, "LocalPlayer"))
+                {
+                    if (!lua_isnil(L, -1))
+                    {
+                        const int lpIdx = lua_gettop(L);
+                        if (readField(lpIdx, "Name"))
+                        {
+                            if (lua_isstring(L, -1))
+                                username = lua_tostring(L, -1);
+                            lua_pop(L, 1);
+                        }
+                    }
+                    lua_pop(L, 1);
+                }
+            }
+            lua_pop(L, 1);
+        }
+    }
+    lua_settop(L, top);
+
+    if (outPlaceId)
+        *outPlaceId = placeId;
+    Instances::UpdateSelfSession(username, placeId, jobId);
+}
+
 static bool InitializeGameImpl()
 {
     if (Shared::IsInitializedOnGame)
@@ -971,9 +1060,12 @@ static bool InitializeGameImpl()
 
     DispatchTeleportQueue();
 
+    uint64_t currentPlaceId = 0;
+    RefreshInstanceSessionInfo(Shared::ExploitThread, &currentPlaceId);
+
     // Run auto-exec files only after the environment and any queued init
     // scripts are in place. This happens once per game/DataModel.
-    AutoExec::RunForCurrentGame();
+    AutoExec::RunForCurrentGame(currentPlaceId);
 
     return true;
 }

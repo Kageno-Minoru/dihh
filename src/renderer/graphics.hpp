@@ -10,6 +10,7 @@
 #include <imgui/imgui.h>
 #include <imgui/imgui_internal.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -30,6 +31,11 @@ struct c_graphics
     // Present sync interval override: -1 keeps the caller's value, 0/1
     // force vsync off/on (imgui.setvsync).
     static int vsync_override;
+    static std::atomic<bool> capturing_toggle_key;
+
+    static UINT get_toggle_key();
+    static void set_toggle_key(UINT vk);
+    static std::string get_toggle_key_name(UINT vk);
 
     using present_t = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
     using resize_buffer_t = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);

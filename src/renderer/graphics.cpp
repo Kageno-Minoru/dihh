@@ -9,6 +9,8 @@
 #include "renderer/render_chain.hpp"
 #include "renderer/ui/ui.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <imgui/addons/imgui_notify.h>
 #include <intrin.h>
 #include <tlhelp32.h>
@@ -24,6 +26,85 @@ std::unique_ptr<module::core::graphics::c_graphics> graphics = std::make_unique<
 float module::core::graphics::c_graphics::dpi_scale = 1.0f;
 bool module::core::graphics::c_graphics::show_ui = false;
 int module::core::graphics::c_graphics::vsync_override = -1;
+std::atomic<bool> module::core::graphics::c_graphics::capturing_toggle_key{false};
+
+namespace
+{
+std::atomic<UINT> g_toggle_key{VK_INSERT};
+std::atomic<bool> g_toggle_key_loaded{false};
+
+std::filesystem::path get_toggle_key_path()
+{
+    if (!Shared::workspace_folder.empty())
+        return Shared::workspace_folder.parent_path() / "toggle_key.txt";
+    return {};
+}
+} // namespace
+
+UINT module::core::graphics::c_graphics::get_toggle_key()
+{
+    if (!g_toggle_key_loaded.exchange(true, std::memory_order_acq_rel))
+    {
+        const auto path = get_toggle_key_path();
+        if (!path.empty())
+        {
+            std::ifstream in(path);
+            unsigned int saved = 0;
+            if (in >> saved && saved >= 0x08 && saved <= 0xFE)
+                g_toggle_key.store(static_cast<UINT>(saved), std::memory_order_release);
+        }
+    }
+    return g_toggle_key.load(std::memory_order_acquire);
+}
+
+void module::core::graphics::c_graphics::set_toggle_key(UINT vk)
+{
+    if (vk < 0x08 || vk > 0xFE)
+        return;
+    g_toggle_key.store(vk, std::memory_order_release);
+    g_toggle_key_loaded.store(true, std::memory_order_release);
+    const auto path = get_toggle_key_path();
+    if (!path.empty())
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        std::ofstream out(path, std::ios::trunc);
+        if (out)
+            out << static_cast<unsigned int>(vk);
+    }
+}
+
+std::string module::core::graphics::c_graphics::get_toggle_key_name(UINT vk)
+{
+    switch (vk)
+    {
+    case VK_INSERT: return "Insert";
+    case VK_DELETE: return "Delete";
+    case VK_HOME: return "Home";
+    case VK_END: return "End";
+    case VK_PRIOR: return "PageUp";
+    case VK_NEXT: return "PageDown";
+    case VK_RSHIFT: return "Right Shift";
+    case VK_LSHIFT: return "Left Shift";
+    case VK_SHIFT: return "Shift";
+    case VK_RCONTROL: return "Right Ctrl";
+    case VK_CONTROL: return "Ctrl";
+    case VK_RMENU: return "Right Alt";
+    case VK_MENU: return "Alt";
+    case VK_TAB: return "Tab";
+    case VK_OEM_3: return "~";
+    default: break;
+    }
+    if (vk >= VK_F1 && vk <= VK_F12)
+        return "F" + std::to_string(vk - VK_F1 + 1);
+    const UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
+    char name[64] = {};
+    if (scan && GetKeyNameTextA(static_cast<LONG>(scan << 16), name, sizeof(name)) > 0)
+        return std::string(name);
+    char buf[32] = {};
+    snprintf(buf, sizeof(buf), "VK 0x%02X", vk);
+    return buf;
+}
 
 namespace
 {
@@ -806,9 +887,10 @@ void release_held_game_inputs(HWND hwnd, WNDPROC org_proc)
     if (!org_proc)
         return;
 
+    const UINT toggle_vk = module::core::graphics::c_graphics::get_toggle_key();
     for (UINT vk = 0x08; vk < 0xFF; ++vk)
     {
-        if (vk == VK_INSERT || vk == VK_END || vk == VK_F2)
+        if (vk == toggle_vk || vk == VK_END || vk == VK_F2)
             continue;
         if (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000)
         {
@@ -834,7 +916,24 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
 {
     if (msg == WM_KEYDOWN)
     {
-        if ((wparam == VK_INSERT || wparam == VK_END || wparam == VK_F2) && FeatureGates::InternalUI())
+        if (capturing_toggle_key.load(std::memory_order_acquire))
+        {
+            if (wparam == VK_ESCAPE)
+            {
+                capturing_toggle_key.store(false, std::memory_order_release);
+                return true;
+            }
+            if (wparam >= 0x08 && wparam <= 0xFE)
+            {
+                set_toggle_key(static_cast<UINT>(wparam));
+                capturing_toggle_key.store(false, std::memory_order_release);
+                return true;
+            }
+        }
+        const UINT toggle_vk = get_toggle_key();
+        const bool is_toggle = (wparam == toggle_vk) || (toggle_vk == VK_INSERT && (wparam == VK_END || wparam == VK_F2)) ||
+                               (wparam == VK_END);
+        if (is_toggle && FeatureGates::InternalUI())
         {
             show_ui = !show_ui;
             if (show_ui)

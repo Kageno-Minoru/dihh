@@ -425,6 +425,9 @@ bool ReadRegistrationFile(const std::filesystem::path& path, Instances::Instance
         info.token = json.value("token", std::string{});
         info.createdMs = ParseDec64(json.value("created_ms", std::string{}));
         info.processStart = ParseHex64(json.value("process_start", std::string{}));
+        info.username = json.value("username", std::string{});
+        info.placeId = ParseDec64(json.value("place_id", std::string{}));
+        info.jobId = json.value("job_id", std::string{});
         info.isSelf = false;
 
         if (info.id.empty() || info.id.size() > 128 || info.pid == 0 || info.port == 0 ||
@@ -452,6 +455,9 @@ bool WriteRegistration(ManagerState& state)
     json["token"] = state.self.token;
     json["created_ms"] = std::to_string(state.self.createdMs);
     json["process_start"] = HexU64(state.self.processStart);
+    json["username"] = state.self.username;
+    json["place_id"] = std::to_string(state.self.placeId);
+    json["job_id"] = state.self.jobId;
     json["version"] = ModuleInfo::Version;
     return WriteTextFileAtomic(state.selfPath, json.dump());
 }
@@ -1388,7 +1394,37 @@ size_t ConnectedCount()
     return state.snapshot.size();
 }
 
-uint64_t DispatchScript(const std::string& script, DispatchMode mode)
+void UpdateSelfSession(const std::string& username, uint64_t placeId, const std::string& jobId)
+{
+    if (!IsInitialized())
+        Initialize();
+    ManagerState& state = *State();
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        if (state.self.username != username || state.self.placeId != placeId || state.self.jobId != jobId)
+        {
+            state.self.username = username;
+            state.self.placeId = placeId;
+            state.self.jobId = jobId;
+            for (auto& info : state.snapshot)
+            {
+                if (info.id == state.self.id)
+                {
+                    info.username = username;
+                    info.placeId = placeId;
+                    info.jobId = jobId;
+                }
+            }
+            changed = true;
+        }
+    }
+    if (changed)
+        WriteRegistration(state);
+}
+
+static uint64_t DispatchScriptImpl(const std::string& script, DispatchMode mode,
+                                   const std::vector<std::string>* explicitTargets)
 {
     if (script.empty())
         return 0;
@@ -1402,7 +1438,36 @@ uint64_t DispatchScript(const std::string& script, DispatchMode mode)
     {
         std::lock_guard<std::mutex> lock(state.mutex);
         if (mode == DispatchMode::All)
+        {
             targets = state.snapshot;
+        }
+        else if (mode == DispatchMode::Selected && explicitTargets)
+        {
+            std::unordered_set<std::string> wanted(explicitTargets->begin(), explicitTargets->end());
+            for (const auto& info : state.snapshot)
+            {
+                if (wanted.count(info.id) > 0)
+                    targets.push_back(info);
+            }
+            if (wanted.count(state.self.id) > 0)
+            {
+                bool hasSelfInTargets = false;
+                for (const auto& t : targets)
+                {
+                    if (t.id == state.self.id)
+                    {
+                        hasSelfInTargets = true;
+                        break;
+                    }
+                }
+                if (!hasSelfInTargets)
+                {
+                    InstanceInfo self = state.self;
+                    self.isSelf = true;
+                    targets.push_back(std::move(self));
+                }
+            }
+        }
 
         bool hasSelf = false;
         for (auto& target : targets)
@@ -1426,13 +1491,16 @@ uint64_t DispatchScript(const std::string& script, DispatchMode mode)
             self.isSelf = true;
             targets.push_back(std::move(self));
         }
-        else if (!hasSelf)
+        else if (mode == DispatchMode::All && !hasSelf)
         {
             InstanceInfo self = state.self;
             self.isSelf = true;
             targets.push_back(std::move(self));
         }
     }
+
+    if (targets.empty())
+        return 0;
 
     // A batch targets each instance id at most once, regardless of registry
     // duplicates or stale snapshot entries.
@@ -1465,6 +1533,7 @@ uint64_t DispatchScript(const std::string& script, DispatchMode mode)
         run.ordinal = target.ordinal;
         run.pid = target.pid;
         run.isSelf = target.isSelf;
+        run.username = target.username;
         run.status = RunStatus::Pending;
         run.startedMs = batch->startedMs;
         run.logs.push_back(
@@ -1501,6 +1570,16 @@ uint64_t DispatchScript(const std::string& script, DispatchMode mode)
     }
 
     return batch->batchId;
+}
+
+uint64_t DispatchScript(const std::string& script, DispatchMode mode)
+{
+    return DispatchScriptImpl(script, mode, nullptr);
+}
+
+uint64_t DispatchScriptToTargets(const std::string& script, const std::vector<std::string>& targetIds)
+{
+    return DispatchScriptImpl(script, DispatchMode::Selected, &targetIds);
 }
 
 std::vector<DispatchBatch> GetBatches()

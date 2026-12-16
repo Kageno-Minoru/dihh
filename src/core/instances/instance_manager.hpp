@@ -24,12 +24,16 @@ struct InstanceInfo
     uint64_t processStart = 0;
     int ordinal = 0; // 1-based display index, stable ordering by createdMs/id
     bool isSelf = false;
+    std::string username;
+    uint64_t placeId = 0;
+    std::string jobId;
 };
 
 enum class DispatchMode
 {
-    Current, // this instance only
-    All      // every connected/eligible instance, including this one
+    Current,  // this instance only
+    Selected, // user-selected instance ids
+    All       // every connected/eligible instance, including this one
 };
 
 enum class RunStatus
@@ -55,6 +59,7 @@ struct InstanceRunState
     int ordinal = 0;
     uint32_t pid = 0;
     bool isSelf = false;
+    std::string username;
     RunStatus status = RunStatus::Pending;
     std::string message;
     std::vector<RunLogEntry> logs;
@@ -89,9 +94,14 @@ InstanceInfo GetSelf();
 std::vector<InstanceInfo> GetInstances();
 size_t ConnectedCount();
 
+// Publishes this instance's current Roblox username, PlaceId, and JobId into
+// the shared registry so other instances' UIs can display and target it.
+void UpdateSelfSession(const std::string& username, uint64_t placeId, const std::string& jobId);
+
 // Captures `script` once and dispatches it according to `mode`. Returns the
 // batch id, or 0 when the script is empty.
 uint64_t DispatchScript(const std::string& script, DispatchMode mode);
+uint64_t DispatchScriptToTargets(const std::string& script, const std::vector<std::string>& targetIds);
 
 // Thread-safe snapshots for the renderer. Batches are returned oldest first.
 std::vector<DispatchBatch> GetBatches();
