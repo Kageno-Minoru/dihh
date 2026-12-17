@@ -5,8 +5,9 @@
 #include "client/env/libs/misc/misc.hpp"
 #include "client/env/libs/oth/oth.hpp"
 #include "client/env/libs/reflection/reflection.hpp"
-#include "core/globals.hpp"
 #include "client/env/libs/signals/signals.hpp"
+#include "core/globals.hpp"
+
 #include <lapi.h>
 #include <ldebug.h>
 #include <lgc.h>
@@ -24,7 +25,7 @@ lua_CFunction original_namecall = nullptr;
 static const char g_NativeInstanceIndexKey = 0;
 
 static const std::unordered_set<std::string_view> blocked_funcs = {
- //   "Load", dude, it isnt malicious 
+    //   "Load", dude, it isnt malicious
     "OpenScreenshotsFolder",
     "OpenVideosFolder",
     "AddCoreScriptLocal",
@@ -164,10 +165,10 @@ static const std::unordered_set<std::string_view> blocked_funcs = {
     "DumpToFileAsync",
     "Run",
     //"OpenInBrowser_DONOTUSE", doesnt exit
-//    "TryInstallPlugin", this aint no studio
-   // "PromptImportFile", doesnt exist
- //   "PromptImportFiles", doesnt exist
-   // "UninstallPlugin", x2
+    //    "TryInstallPlugin", this aint no studio
+    // "PromptImportFile", doesnt exist
+    //   "PromptImportFiles", doesnt exist
+    // "UninstallPlugin", x2
 };
 
 static const std::unordered_set<std::string_view> blocked_services = {
