@@ -1971,64 +1971,64 @@ static std::string build_skip_save_placeholder_xml(lua_State* L)
                     lua_pushvalue(L, wsIdx);
                     if (lua_pcall(L, 1, 1, 0) == LUA_OK && lua_istable(L, -1))
                     {
-                    const int childrenIdx = lua_gettop(L);
-                    const int count = static_cast<int>(lua_objlen(L, childrenIdx));
-                    for (int i = 1; i <= count && i <= 1024; ++i)
-                    {
-                        lua_rawgeti(L, childrenIdx, i);
-                        if (lua_isuserdata(L, -1))
+                        const int childrenIdx = lua_gettop(L);
+                        const int count = static_cast<int>(lua_objlen(L, childrenIdx));
+                        for (int i = 1; i <= count && i <= 1024; ++i)
                         {
-                            const int childIdx = lua_gettop(L);
-                            if (rbxl::push_member(L, childIdx, "Name"))
+                            lua_rawgeti(L, childrenIdx, i);
+                            if (lua_isuserdata(L, -1))
                             {
-                                if (lua_isstring(L, -1))
-                                    names.emplace_back(lua_tostring(L, -1));
-                                lua_pop(L, 1);
-                            }
-                            std::string className;
-                            if (rbxl::push_member(L, childIdx, "ClassName"))
-                            {
-                                if (lua_isstring(L, -1))
-                                    className = lua_tostring(L, -1);
-                                lua_pop(L, 1);
-                            }
-                            if (className == "Folder")
-                            {
-                                const int beforeKids = lua_gettop(L);
-                                if (rbxl::push_member(L, childIdx, "GetChildren") && lua_isfunction(L, -1))
+                                const int childIdx = lua_gettop(L);
+                                if (rbxl::push_member(L, childIdx, "Name"))
                                 {
-                                    lua_pushvalue(L, childIdx);
-                                    if (lua_pcall(L, 1, 1, 0) == LUA_OK && lua_istable(L, -1))
+                                    if (lua_isstring(L, -1))
+                                        names.emplace_back(lua_tostring(L, -1));
+                                    lua_pop(L, 1);
+                                }
+                                std::string className;
+                                if (rbxl::push_member(L, childIdx, "ClassName"))
+                                {
+                                    if (lua_isstring(L, -1))
+                                        className = lua_tostring(L, -1);
+                                    lua_pop(L, 1);
+                                }
+                                if (className == "Folder")
+                                {
+                                    const int beforeKids = lua_gettop(L);
+                                    if (rbxl::push_member(L, childIdx, "GetChildren") && lua_isfunction(L, -1))
                                     {
-                                        const int kidsIdx = lua_gettop(L);
-                                        const int kidCount = static_cast<int>(lua_objlen(L, kidsIdx));
-                                        for (int j = 1; j <= kidCount && j <= 128; ++j)
+                                        lua_pushvalue(L, childIdx);
+                                        if (lua_pcall(L, 1, 1, 0) == LUA_OK && lua_istable(L, -1))
                                         {
-                                            lua_rawgeti(L, kidsIdx, j);
-                                            if (lua_isuserdata(L, -1) &&
-                                                rbxl::push_member(L, lua_gettop(L), "Position"))
+                                            const int kidsIdx = lua_gettop(L);
+                                            const int kidCount = static_cast<int>(lua_objlen(L, kidsIdx));
+                                            for (int j = 1; j <= kidCount && j <= 128; ++j)
                                             {
-                                                const int posIdx = lua_gettop(L);
-                                                SkipFrame frame;
-                                                if (rbxl::member_num(L, posIdx, "X", frame.x) &&
-                                                    rbxl::member_num(L, posIdx, "Y", frame.y) &&
-                                                    rbxl::member_num(L, posIdx, "Z", frame.z))
-                                                    frames.push_back(frame);
+                                                lua_rawgeti(L, kidsIdx, j);
+                                                if (lua_isuserdata(L, -1) &&
+                                                    rbxl::push_member(L, lua_gettop(L), "Position"))
+                                                {
+                                                    const int posIdx = lua_gettop(L);
+                                                    SkipFrame frame;
+                                                    if (rbxl::member_num(L, posIdx, "X", frame.x) &&
+                                                        rbxl::member_num(L, posIdx, "Y", frame.y) &&
+                                                        rbxl::member_num(L, posIdx, "Z", frame.z))
+                                                        frames.push_back(frame);
+                                                    lua_pop(L, 1);
+                                                }
                                                 lua_pop(L, 1);
                                             }
+                                        }
+                                        else
+                                        {
                                             lua_pop(L, 1);
                                         }
                                     }
-                                    else
-                                    {
-                                        lua_pop(L, 1);
-                                    }
+                                    lua_settop(L, beforeKids);
                                 }
-                                lua_settop(L, beforeKids);
                             }
+                            lua_pop(L, 1);
                         }
-                        lua_pop(L, 1);
-                    }
                     }
                     else
                     {
@@ -2127,8 +2127,8 @@ int saveinstance(lua_State* L)
                 SYSTEMTIME nowTime{};
                 GetLocalTime(&nowTime);
                 char timestamp[48];
-                snprintf(timestamp, sizeof(timestamp), "_%04d-%02d-%02d_%02d-%02d-%02d", nowTime.wYear,
-                         nowTime.wMonth, nowTime.wDay, nowTime.wHour, nowTime.wMinute, nowTime.wSecond);
+                snprintf(timestamp, sizeof(timestamp), "_%04d-%02d-%02d_%02d-%02d-%02d", nowTime.wYear, nowTime.wMonth,
+                         nowTime.wDay, nowTime.wHour, nowTime.wMinute, nowTime.wSecond);
                 finalStem += timestamp;
             }
             std::string finalName = finalStem + ".rbxl";

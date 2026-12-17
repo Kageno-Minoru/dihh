@@ -460,8 +460,7 @@ struct ScopedMaxCapabilities
     }
 };
 
-static void ExpandInstanceExcludingHiddenLua(lua_State* W, int instIdx, uintptr_t hidden, int outTblIdx,
-                                             int& outPos)
+static void ExpandInstanceExcludingHiddenLua(lua_State* W, int instIdx, uintptr_t hidden, int outTblIdx, int& outPos)
 {
     const int absInst = lua_absindex(W, instIdx);
     const int absOut = lua_absindex(W, outTblIdx);

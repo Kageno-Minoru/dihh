@@ -3858,7 +3858,7 @@ void module::core::graphics::ui::c_ui::draw()
                 static int settings_section = 0;
                 static bool settings_reset_scroll = false;
                 static const char* kSettingsTabs[] = {"Interface", "Performance", "SaveInstance", "Auto-Exec",
-                                                      "Libraries", "Emulator",   "Updates"};
+                                                      "Libraries", "Emulator",    "Updates"};
                 static const char* kSettingsSubtitles[] = {
                     "Overlay, keybind and diagnostic options",
                     "FPS cap, AFK rendering and server tools",
@@ -3868,8 +3868,7 @@ void module::core::graphics::ui::c_ui::draw()
                     "Emulator flags, console and HWID profile",
                     "Module updates and unloading",
                 };
-                constexpr int kSettingsTabCount =
-                    static_cast<int>(sizeof(kSettingsTabs) / sizeof(kSettingsTabs[0]));
+                constexpr int kSettingsTabCount = static_cast<int>(sizeof(kSettingsTabs) / sizeof(kSettingsTabs[0]));
                 const float settings_nav_w = 170.0f * scale;
                 const float settings_content_w = main_w - settings_nav_w;
 
@@ -3908,13 +3907,13 @@ void module::core::graphics::ui::c_ui::draw()
                             settings_active_rel = target_rel;
                     }
                     const ImVec2 pill_p(n_org.x + nav_pad_x, n_org.y + settings_active_rel);
-                    ndl->AddRectFilled(pill_p, ImVec2(pill_p.x + tab_w, pill_p.y + tab_h),
-                                       IM_COL32(255, 255, 255, 20), 9.0f * scale);
+                    ndl->AddRectFilled(pill_p, ImVec2(pill_p.x + tab_w, pill_p.y + tab_h), IM_COL32(255, 255, 255, 20),
+                                       9.0f * scale);
                     ndl->AddRect(pill_p, ImVec2(pill_p.x + tab_w, pill_p.y + tab_h), IM_COL32(255, 255, 255, 34),
                                  9.0f * scale);
                     ndl->AddRectFilled(ImVec2(pill_p.x + 8.0f * scale, pill_p.y + 10.0f * scale),
-                                       ImVec2(pill_p.x + 11.0f * scale, pill_p.y + tab_h - 10.0f * scale),
-                                       kTextPrimary, 1.5f * scale);
+                                       ImVec2(pill_p.x + 11.0f * scale, pill_p.y + tab_h - 10.0f * scale), kTextPrimary,
+                                       1.5f * scale);
 
                     for (int i = 0; i < kSettingsTabCount; ++i)
                     {
@@ -4022,902 +4021,919 @@ void module::core::graphics::ui::c_ui::draw()
 
                     if (settings_section == 0)
                     {
-                    // INTERFACE
-                    section_label("INTERFACE");
-                    {
-                        const int rows = 5;
-                        const float top = y;
-                        card(rows * row_h + 8.0f * scale);
-                        float ry = top + 4.0f * scale;
-
-                        bool afk = antiafk::enabled.load();
-                        if (toggle_row("##set_antiafk", "Anti-AFK", "Prevent idle disconnect while in game", &afk, ry,
-                                       false))
-                            antiafk::set_enabled(afk);
-                        ry += row_h;
-
-                        bool autoexec = FeatureGates::AutoExecEnabled();
-                        if (toggle_row("##set_autoexec", "Auto-exec scripts",
-                                       "Run global & per-game autoexec scripts when joining", &autoexec, ry, false))
-                            FeatureGates::SetAutoExecEnabled(autoexec);
-                        ry += row_h;
-
-                        bool internal = FeatureGates::InternalUI();
-                        const std::string toggle_key_name =
-                            c_graphics::get_toggle_key_name(c_graphics::get_toggle_key());
-                        const std::string internal_desc = "Show the overlay (" + toggle_key_name + " / End)";
-                        if (toggle_row("##set_internal", "Internal UI", internal_desc.c_str(), &internal, ry, false))
-                            FeatureGates::SetInternalUIEnabled(internal);
-                        ry += row_h;
-
-                        // Custom Toggle Keybind row
+                        // INTERFACE
+                        section_label("INTERFACE");
                         {
-                            const bool listening = c_graphics::capturing_toggle_key.load(std::memory_order_acquire);
-                            row_text("Toggle keybind",
-                                     listening ? "Press any key to bind (Esc to cancel)"
-                                               : "Primary key to show/hide Orion overlay",
-                                     ry);
-                            const std::string btn_label = listening ? "Press key..." : toggle_key_name;
-                            const float kb_w = 96.0f * scale;
-                            const float kb_h = 26.0f * scale;
-                            SetCursorScreenPos(ImVec2(x + w - card_pad - kb_w, ry + (row_h - kb_h) * 0.5f));
-                            if (browser_button("##set_toggle_key", btn_label.c_str(), kb_w, kb_h, listening))
-                                c_graphics::capturing_toggle_key.store(!listening, std::memory_order_release);
-                            sep(ry + row_h);
+                            const int rows = 5;
+                            const float top = y;
+                            card(rows * row_h + 8.0f * scale);
+                            float ry = top + 4.0f * scale;
+
+                            bool afk = antiafk::enabled.load();
+                            if (toggle_row("##set_antiafk", "Anti-AFK", "Prevent idle disconnect while in game", &afk,
+                                           ry, false))
+                                antiafk::set_enabled(afk);
+                            ry += row_h;
+
+                            bool autoexec = FeatureGates::AutoExecEnabled();
+                            if (toggle_row("##set_autoexec", "Auto-exec scripts",
+                                           "Run global & per-game autoexec scripts when joining", &autoexec, ry, false))
+                                FeatureGates::SetAutoExecEnabled(autoexec);
+                            ry += row_h;
+
+                            bool internal = FeatureGates::InternalUI();
+                            const std::string toggle_key_name =
+                                c_graphics::get_toggle_key_name(c_graphics::get_toggle_key());
+                            const std::string internal_desc = "Show the overlay (" + toggle_key_name + " / End)";
+                            if (toggle_row("##set_internal", "Internal UI", internal_desc.c_str(), &internal, ry,
+                                           false))
+                                FeatureGates::SetInternalUIEnabled(internal);
+                            ry += row_h;
+
+                            // Custom Toggle Keybind row
+                            {
+                                const bool listening = c_graphics::capturing_toggle_key.load(std::memory_order_acquire);
+                                row_text("Toggle keybind",
+                                         listening ? "Press any key to bind (Esc to cancel)"
+                                                   : "Primary key to show/hide Orion overlay",
+                                         ry);
+                                const std::string btn_label = listening ? "Press key..." : toggle_key_name;
+                                const float kb_w = 96.0f * scale;
+                                const float kb_h = 26.0f * scale;
+                                SetCursorScreenPos(ImVec2(x + w - card_pad - kb_w, ry + (row_h - kb_h) * 0.5f));
+                                if (browser_button("##set_toggle_key", btn_label.c_str(), kb_w, kb_h, listening))
+                                    c_graphics::capturing_toggle_key.store(!listening, std::memory_order_release);
+                                sep(ry + row_h);
+                            }
+                            ry += row_h;
+
+                            bool logs_enabled = FeatureGates::Logs();
+                            if (toggle_row("##set_logs", "Diagnostic logs", "Write diagnostic logs to disk",
+                                           &logs_enabled, ry, true))
+                                FeatureGates::SetLogsEnabled(logs_enabled);
+
+                            y = top + rows * row_h + 8.0f * scale;
                         }
-                        ry += row_h;
-
-                        bool logs_enabled = FeatureGates::Logs();
-                        if (toggle_row("##set_logs", "Diagnostic logs", "Write diagnostic logs to disk", &logs_enabled,
-                                       ry, true))
-                            FeatureGates::SetLogsEnabled(logs_enabled);
-
-                        y = top + rows * row_h + 8.0f * scale;
-                    }
                     }
 
                     if (settings_section == 1)
                     {
-                    // PERFORMANCE & SERVER TOOLS
-                    section_label("PERFORMANCE & SERVER TOOLS");
-                    {
-                        static bool disable_3d_render = false;
-                        static int fps_cap_val = 0; // 0 = uncapped
-                        const int rows = 3;
-                        const float top = y;
-                        card(rows * row_h + 8.0f * scale);
-                        float ry = top + 4.0f * scale;
-
-                        if (toggle_row("##set_3d_render", "Disable 3D rendering (AFK mode)",
-                                       "Drops GPU/CPU usage when farming or running multi-instance", &disable_3d_render,
-                                       ry, false))
+                        // PERFORMANCE & SERVER TOOLS
+                        section_label("PERFORMANCE & SERVER TOOLS");
                         {
-                            const std::string lua =
-                                disable_3d_render
-                                    ? "pcall(function() game:GetService('RunService'):Set3dRenderingEnabled(false) end)"
-                                    : "pcall(function() game:GetService('RunService'):Set3dRenderingEnabled(true) end)";
-                            execute_script(lua);
-                        }
-                        ry += row_h;
+                            static bool disable_3d_render = false;
+                            static int fps_cap_val = 0; // 0 = uncapped
+                            const int rows = 3;
+                            const float top = y;
+                            card(rows * row_h + 8.0f * scale);
+                            float ry = top + 4.0f * scale;
 
-                        // FPS Cap row
-                        {
-                            char fps_desc[64];
-                            if (fps_cap_val == 0)
-                                snprintf(fps_desc, sizeof(fps_desc), "Current target: Uncapped");
-                            else
-                                snprintf(fps_desc, sizeof(fps_desc), "Current target: %d FPS", fps_cap_val);
-                            sdl->AddText(ImVec2(x + card_pad, ry + 13.0f * scale), kTextPrimary, "FPS cap");
-                            sdl->AddText(ImVec2(x + card_pad, ry + 33.0f * scale), kTextMuted, fps_desc);
-
-                            static const int presets[] = {0, 30, 60, 120, 240};
-                            static const char* preset_labels[] = {"Max", "30", "60", "120", "240"};
-                            const float pb_w = 42.0f * scale;
-                            const float pb_h = 24.0f * scale;
-                            const float pb_gap = 4.0f * scale;
-                            float px = x + w - card_pad - (pb_w * 5.0f + pb_gap * 4.0f);
-                            for (int pi = 0; pi < 5; ++pi)
+                            if (toggle_row("##set_3d_render", "Disable 3D rendering (AFK mode)",
+                                           "Drops GPU/CPU usage when farming or running multi-instance",
+                                           &disable_3d_render, ry, false))
                             {
-                                char pid[32];
-                                snprintf(pid, sizeof(pid), "##fps_preset_%d", presets[pi]);
-                                SetCursorScreenPos(ImVec2(px, ry + (row_h - pb_h) * 0.5f));
-                                if (browser_button(pid, preset_labels[pi], pb_w, pb_h, fps_cap_val == presets[pi]))
+                                const std::string lua =
+                                    disable_3d_render
+                                        ? "pcall(function() game:GetService('RunService'):Set3dRenderingEnabled(false) "
+                                          "end)"
+                                        : "pcall(function() game:GetService('RunService'):Set3dRenderingEnabled(true) "
+                                          "end)";
+                                execute_script(lua);
+                            }
+                            ry += row_h;
+
+                            // FPS Cap row
+                            {
+                                char fps_desc[64];
+                                if (fps_cap_val == 0)
+                                    snprintf(fps_desc, sizeof(fps_desc), "Current target: Uncapped");
+                                else
+                                    snprintf(fps_desc, sizeof(fps_desc), "Current target: %d FPS", fps_cap_val);
+                                sdl->AddText(ImVec2(x + card_pad, ry + 13.0f * scale), kTextPrimary, "FPS cap");
+                                sdl->AddText(ImVec2(x + card_pad, ry + 33.0f * scale), kTextMuted, fps_desc);
+
+                                static const int presets[] = {0, 30, 60, 120, 240};
+                                static const char* preset_labels[] = {"Max", "30", "60", "120", "240"};
+                                const float pb_w = 42.0f * scale;
+                                const float pb_h = 24.0f * scale;
+                                const float pb_gap = 4.0f * scale;
+                                float px = x + w - card_pad - (pb_w * 5.0f + pb_gap * 4.0f);
+                                for (int pi = 0; pi < 5; ++pi)
                                 {
-                                    fps_cap_val = presets[pi];
-                                    execute_script("if setfpscap then setfpscap(" + std::to_string(fps_cap_val) +
-                                                   ") end");
+                                    char pid[32];
+                                    snprintf(pid, sizeof(pid), "##fps_preset_%d", presets[pi]);
+                                    SetCursorScreenPos(ImVec2(px, ry + (row_h - pb_h) * 0.5f));
+                                    if (browser_button(pid, preset_labels[pi], pb_w, pb_h, fps_cap_val == presets[pi]))
+                                    {
+                                        fps_cap_val = presets[pi];
+                                        execute_script("if setfpscap then setfpscap(" + std::to_string(fps_cap_val) +
+                                                       ") end");
+                                    }
+                                    px += pb_w + pb_gap;
                                 }
-                                px += pb_w + pb_gap;
+                                sep(ry + row_h);
                             }
-                            sep(ry + row_h);
+                            ry += row_h;
+
+                            // Quick Server Tools row
+                            {
+                                const auto self_info = Instances::GetSelf();
+                                sdl->AddText(ImVec2(x + card_pad, ry + 13.0f * scale), kTextPrimary, "Server tools");
+                                char srv_desc[96];
+                                if (self_info.placeId != 0 && !self_info.jobId.empty())
+                                    snprintf(srv_desc, sizeof(srv_desc), "Place %llu  \xC2\xB7  Job %.12s...",
+                                             static_cast<unsigned long long>(self_info.placeId),
+                                             self_info.jobId.c_str());
+                                else
+                                    snprintf(srv_desc, sizeof(srv_desc),
+                                             "Rejoin, hop to another server, or copy JobId");
+                                sdl->AddText(ImVec2(x + card_pad, ry + 33.0f * scale), kTextMuted, srv_desc);
+
+                                const float sb_h = 26.0f * scale;
+                                const float sb_y = ry + (row_h - sb_h) * 0.5f;
+                                const float copy_w = 80.0f * scale;
+                                const float hop_w = 84.0f * scale;
+                                const float rej_w = 64.0f * scale;
+                                float sx = x + w - card_pad;
+
+                                sx -= copy_w;
+                                SetCursorScreenPos(ImVec2(sx, sb_y));
+                                if (browser_button("##srv_copy_job", "Copy JobId", copy_w, sb_h, false,
+                                                   !self_info.jobId.empty()))
+                                {
+                                    SetClipboardText(self_info.jobId.c_str());
+                                    queue_toast("Server", "Copied JobId to clipboard");
+                                }
+                                sx -= 5.0f * scale + hop_w;
+                                SetCursorScreenPos(ImVec2(sx, sb_y));
+                                if (browser_button("##srv_hop", "Server Hop", hop_w, sb_h, false))
+                                {
+                                    static const char* kServerHopLua =
+                                        "task.spawn(function() "
+                                        "local HS=game:GetService('HttpService') local "
+                                        "TS=game:GetService('TeleportService') "
+                                        "local ok,body=pcall(function() return "
+                                        "game:HttpGet('https://games.roblox.com/v1/games/'..game.PlaceId..'/servers/"
+                                        "Public?sortOrder=Asc&limit=100') end) "
+                                        "if not ok or not body then return end "
+                                        "local data=HS:JSONDecode(body) "
+                                        "if data and data.data then for _,s in ipairs(data.data) do "
+                                        "if s.id~=game.JobId and s.playing<s.maxPlayers then "
+                                        "TS:TeleportToPlaceInstance(game.PlaceId,s.id) return end "
+                                        "end end end)";
+                                    Instances::DispatchScript(kServerHopLua, Instances::DispatchMode::Current);
+                                    queue_toast("Server", "Searching for another server...");
+                                }
+                                sx -= 5.0f * scale + rej_w;
+                                SetCursorScreenPos(ImVec2(sx, sb_y));
+                                if (browser_button("##srv_rejoin", "Rejoin", rej_w, sb_h, true))
+                                {
+                                    Instances::DispatchScript(
+                                        "game:GetService('TeleportService'):TeleportToPlaceInstance("
+                                        "game.PlaceId, game.JobId)",
+                                        Instances::DispatchMode::Current);
+                                    queue_toast("Server", "Rejoining current server...");
+                                }
+                            }
+
+                            y = top + rows * row_h + 8.0f * scale;
                         }
-                        ry += row_h;
-
-                        // Quick Server Tools row
-                        {
-                            const auto self_info = Instances::GetSelf();
-                            sdl->AddText(ImVec2(x + card_pad, ry + 13.0f * scale), kTextPrimary, "Server tools");
-                            char srv_desc[96];
-                            if (self_info.placeId != 0 && !self_info.jobId.empty())
-                                snprintf(srv_desc, sizeof(srv_desc), "Place %llu  \xC2\xB7  Job %.12s...",
-                                         static_cast<unsigned long long>(self_info.placeId), self_info.jobId.c_str());
-                            else
-                                snprintf(srv_desc, sizeof(srv_desc), "Rejoin, hop to another server, or copy JobId");
-                            sdl->AddText(ImVec2(x + card_pad, ry + 33.0f * scale), kTextMuted, srv_desc);
-
-                            const float sb_h = 26.0f * scale;
-                            const float sb_y = ry + (row_h - sb_h) * 0.5f;
-                            const float copy_w = 80.0f * scale;
-                            const float hop_w = 84.0f * scale;
-                            const float rej_w = 64.0f * scale;
-                            float sx = x + w - card_pad;
-
-                            sx -= copy_w;
-                            SetCursorScreenPos(ImVec2(sx, sb_y));
-                            if (browser_button("##srv_copy_job", "Copy JobId", copy_w, sb_h, false,
-                                               !self_info.jobId.empty()))
-                            {
-                                SetClipboardText(self_info.jobId.c_str());
-                                queue_toast("Server", "Copied JobId to clipboard");
-                            }
-                            sx -= 5.0f * scale + hop_w;
-                            SetCursorScreenPos(ImVec2(sx, sb_y));
-                            if (browser_button("##srv_hop", "Server Hop", hop_w, sb_h, false))
-                            {
-                                static const char* kServerHopLua =
-                                    "task.spawn(function() "
-                                    "local HS=game:GetService('HttpService') local "
-                                    "TS=game:GetService('TeleportService') "
-                                    "local ok,body=pcall(function() return "
-                                    "game:HttpGet('https://games.roblox.com/v1/games/'..game.PlaceId..'/servers/"
-                                    "Public?sortOrder=Asc&limit=100') end) "
-                                    "if not ok or not body then return end "
-                                    "local data=HS:JSONDecode(body) "
-                                    "if data and data.data then for _,s in ipairs(data.data) do "
-                                    "if s.id~=game.JobId and s.playing<s.maxPlayers then "
-                                    "TS:TeleportToPlaceInstance(game.PlaceId,s.id) return end "
-                                    "end end end)";
-                                Instances::DispatchScript(kServerHopLua, Instances::DispatchMode::Current);
-                                queue_toast("Server", "Searching for another server...");
-                            }
-                            sx -= 5.0f * scale + rej_w;
-                            SetCursorScreenPos(ImVec2(sx, sb_y));
-                            if (browser_button("##srv_rejoin", "Rejoin", rej_w, sb_h, true))
-                            {
-                                Instances::DispatchScript("game:GetService('TeleportService'):TeleportToPlaceInstance("
-                                                          "game.PlaceId, game.JobId)",
-                                                          Instances::DispatchMode::Current);
-                                queue_toast("Server", "Rejoining current server...");
-                            }
-                        }
-
-                        y = top + rows * row_h + 8.0f * scale;
-                    }
                     }
 
                     if (settings_section == 2)
                     {
-                    // SAVEINSTANCE
-                    section_label("SAVEINSTANCE");
-                    {
-                        static bool si_init = false;
-                        static SaveInstanceSettings::Config si_cfg;
-                        static char si_custom_name[128] = {};
-                        static char si_subfolder[128] = {};
-                        static char si_ignore_names[1024] = {};
-                        static char si_ignore_classes[1024] = {};
-                        static char si_skip_props[1024] = {};
-                        static char si_decompiler_flags[256] = {};
-                        static bool si_dirty = false;
-                        static std::chrono::steady_clock::time_point si_dirty_since{};
+                        // SAVEINSTANCE
+                        section_label("SAVEINSTANCE");
+                        {
+                            static bool si_init = false;
+                            static SaveInstanceSettings::Config si_cfg;
+                            static char si_custom_name[128] = {};
+                            static char si_subfolder[128] = {};
+                            static char si_ignore_names[1024] = {};
+                            static char si_ignore_classes[1024] = {};
+                            static char si_skip_props[1024] = {};
+                            static char si_decompiler_flags[256] = {};
+                            static bool si_dirty = false;
+                            static std::chrono::steady_clock::time_point si_dirty_since{};
 
-                        auto si_copy_buf = [](char* dst, size_t cap, const std::string& src)
-                        { snprintf(dst, cap, "%s", src.c_str()); };
-                        auto si_sync_buffers = [&]()
-                        {
-                            si_copy_buf(si_custom_name, sizeof(si_custom_name), si_cfg.customFileName);
-                            si_copy_buf(si_subfolder, sizeof(si_subfolder), si_cfg.outputSubfolder);
-                            si_copy_buf(si_ignore_names, sizeof(si_ignore_names), si_cfg.ignoreNames);
-                            si_copy_buf(si_ignore_classes, sizeof(si_ignore_classes), si_cfg.ignoreClasses);
-                            si_copy_buf(si_skip_props, sizeof(si_skip_props), si_cfg.skipProperties);
-                            si_copy_buf(si_decompiler_flags, sizeof(si_decompiler_flags), si_cfg.decompilerFlags);
-                        };
-                        auto si_mark_dirty = [&]()
-                        {
-                            si_dirty = true;
-                            si_dirty_since = std::chrono::steady_clock::now();
-                        };
-                        auto si_flush_save = [&]()
-                        {
-                            si_cfg.customFileName = si_custom_name;
-                            si_cfg.outputSubfolder = si_subfolder;
-                            si_cfg.ignoreNames = si_ignore_names;
-                            si_cfg.ignoreClasses = si_ignore_classes;
-                            si_cfg.skipProperties = si_skip_props;
-                            si_cfg.decompilerFlags = si_decompiler_flags;
-                            SaveInstanceSettings::Store(si_cfg);
-                            si_cfg = SaveInstanceSettings::Get();
-                            si_sync_buffers();
-                            si_dirty = false;
-                        };
-
-                        if (!si_init)
-                        {
-                            si_cfg = SaveInstanceSettings::Get();
-                            si_sync_buffers();
-                            si_init = true;
-                        }
-
-                        auto si_apply_input_style = [&]()
-                        {
-                            PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
-                            PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 6.0f * scale));
-                            PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                            PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                            PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
-                            PushStyleColor(ImGuiCol_Text, ImVec4(0.941f, 0.945f, 0.957f, 1.0f));
-                            PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.56f, 0.58f, 0.62f, 1.0f));
-                        };
-                        auto si_pop_input_style = [&]()
-                        {
-                            PopStyleColor(5);
-                            PopStyleVar(2);
-                        };
-
-                        auto si_input_row = [&](const char* id, const char* title, const char* desc, const char* hint,
-                                                char* buf, size_t buf_sz, std::string& target, float top,
-                                                bool last) -> bool
-                        {
-                            const float input_w = ImMin(220.0f * scale, (w - card_pad * 2.0f) * 0.48f);
-                            const float input_h = 30.0f * scale;
-                            const float clip_w = w - card_pad * 2.0f - input_w - 12.0f * scale;
-                            sdl->PushClipRect(
-                                ImVec2(x + card_pad, top + 6.0f * scale),
-                                ImVec2(x + card_pad + (clip_w > 80.0f * scale ? clip_w : 80.0f * scale), top + row_h),
-                                true);
-                            sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, title);
-                            sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted, desc);
-                            sdl->PopClipRect();
-
-                            SetCursorScreenPos(ImVec2(x + w - card_pad - input_w, top + (row_h - input_h) * 0.5f));
-                            si_apply_input_style();
-                            SetNextItemWidth(input_w);
-                            const bool changed = InputTextWithHint(id, hint, buf, buf_sz);
-                            const bool committed = IsItemDeactivatedAfterEdit();
-                            si_pop_input_style();
-                            if (changed)
+                            auto si_copy_buf = [](char* dst, size_t cap, const std::string& src)
+                            { snprintf(dst, cap, "%s", src.c_str()); };
+                            auto si_sync_buffers = [&]()
                             {
-                                target = buf;
-                                si_mark_dirty();
-                            }
-                            if (committed)
-                                si_flush_save();
-                            if (!last)
-                                sep(top + row_h);
-                            return changed;
-                        };
-
-                        auto si_multiline_row = [&](const char* id, const char* title, const char* desc, char* buf,
-                                                    size_t buf_sz, std::string& target, float top, bool last) -> bool
-                        {
-                            const float ml_row_h = 92.0f * scale;
-                            const float box_w = w - card_pad * 2.0f;
-                            const float box_h = 38.0f * scale;
-                            sdl->AddText(ImVec2(x + card_pad, top + 10.0f * scale), kTextPrimary, title);
-                            sdl->AddText(ImVec2(x + card_pad, top + 27.0f * scale), kTextMuted, desc);
-                            SetCursorScreenPos(ImVec2(x + card_pad, top + 46.0f * scale));
-                            si_apply_input_style();
-                            const bool changed = InputTextMultiline(id, buf, buf_sz, ImVec2(box_w, box_h));
-                            const bool committed = IsItemDeactivatedAfterEdit();
-                            si_pop_input_style();
-                            if (changed)
-                            {
-                                target = buf;
-                                si_mark_dirty();
-                            }
-                            if (committed)
-                                si_flush_save();
-                            if (!last)
-                                sep(top + ml_row_h);
-                            return changed;
-                        };
-
-                        auto si_slider_row = [&](const char* id, const char* title, const char* desc, int* value,
-                                                 int vmin, int vmax, const char* fmt, float top, bool last) -> bool
-                        {
-                            const float slider_w = ImMin(190.0f * scale, (w - card_pad * 2.0f) * 0.42f);
-                            const float clip_w = w - card_pad * 2.0f - slider_w - 12.0f * scale;
-                            sdl->PushClipRect(
-                                ImVec2(x + card_pad, top + 6.0f * scale),
-                                ImVec2(x + card_pad + (clip_w > 80.0f * scale ? clip_w : 80.0f * scale), top + row_h),
-                                true);
-                            sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, title);
-                            sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted, desc);
-                            sdl->PopClipRect();
-
-                            const float slider_h = 28.0f * scale;
-                            SetCursorScreenPos(ImVec2(x + w - card_pad - slider_w, top + (row_h - slider_h) * 0.5f));
-                            PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * scale);
-                            PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * scale, 4.0f * scale));
-                            PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                            PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                            PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
-                            PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.78f, 0.79f, 0.82f, 1.0f));
-                            PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.95f, 0.95f, 0.97f, 1.0f));
-                            SetNextItemWidth(slider_w);
-                            const bool changed = SliderInt(id, value, vmin, vmax, fmt);
-                            const bool committed = IsItemDeactivatedAfterEdit();
-                            PopStyleColor(5);
-                            PopStyleVar(2);
-                            if (changed)
-                            {
-                                SaveInstanceSettings::Normalize(si_cfg);
-                                si_mark_dirty();
-                            }
-                            if (committed)
-                                si_flush_save();
-                            if (!last)
-                                sep(top + row_h);
-                            return changed;
-                        };
-
-                        // Quick performance profiles + reset.
-                        {
-                            static const struct
-                            {
-                                const char* label;
-                                int start;
-                                int step;
-                                int max;
-                            } kPresets[] = {
-                                {"Balanced", 5, 1, 22},
-                                {"Fast", 10, 2, 56},
-                                {"Turbo", 16, 4, 96},
-                                {"Max", 24, 6, 160},
+                                si_copy_buf(si_custom_name, sizeof(si_custom_name), si_cfg.customFileName);
+                                si_copy_buf(si_subfolder, sizeof(si_subfolder), si_cfg.outputSubfolder);
+                                si_copy_buf(si_ignore_names, sizeof(si_ignore_names), si_cfg.ignoreNames);
+                                si_copy_buf(si_ignore_classes, sizeof(si_ignore_classes), si_cfg.ignoreClasses);
+                                si_copy_buf(si_skip_props, sizeof(si_skip_props), si_cfg.skipProperties);
+                                si_copy_buf(si_decompiler_flags, sizeof(si_decompiler_flags), si_cfg.decompilerFlags);
                             };
-                            const float top = y;
-                            const float card_h = 100.0f * scale;
-                            card(card_h);
-                            sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, "Quick profiles");
-                            sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted,
-                                         "Frame-budget presets; changes apply on the next saveinstance() call.");
-                            const float preset_w = 68.0f * scale;
-                            const float preset_h = 26.0f * scale;
-                            const float chip_y = top + 60.0f * scale;
-                            float cx = x + card_pad;
-                            for (int pi = 0; pi < 4; ++pi)
+                            auto si_mark_dirty = [&]()
                             {
-                                char pid[32];
-                                snprintf(pid, sizeof(pid), "##si_preset_%d", pi);
-                                const bool active = si_cfg.chunkStartMs == kPresets[pi].start &&
-                                                    si_cfg.chunkStepMs == kPresets[pi].step &&
-                                                    si_cfg.chunkMaxMs == kPresets[pi].max;
-                                SetCursorScreenPos(ImVec2(cx, chip_y));
-                                if (browser_button(pid, kPresets[pi].label, preset_w, preset_h, active))
-                                {
-                                    si_cfg.chunkStartMs = kPresets[pi].start;
-                                    si_cfg.chunkStepMs = kPresets[pi].step;
-                                    si_cfg.chunkMaxMs = kPresets[pi].max;
-                                    si_flush_save();
-                                }
-                                cx += preset_w + 5.0f * scale;
-                            }
-                            const float reset_w = 112.0f * scale;
-                            SetCursorScreenPos(ImVec2(x + w - card_pad - reset_w, chip_y));
-                            if (browser_button("##si_reset", "Reset defaults", reset_w, preset_h, false))
+                                si_dirty = true;
+                                si_dirty_since = std::chrono::steady_clock::now();
+                            };
+                            auto si_flush_save = [&]()
                             {
-                                si_cfg = SaveInstanceSettings::Defaults();
+                                si_cfg.customFileName = si_custom_name;
+                                si_cfg.outputSubfolder = si_subfolder;
+                                si_cfg.ignoreNames = si_ignore_names;
+                                si_cfg.ignoreClasses = si_ignore_classes;
+                                si_cfg.skipProperties = si_skip_props;
+                                si_cfg.decompilerFlags = si_decompiler_flags;
+                                SaveInstanceSettings::Store(si_cfg);
+                                si_cfg = SaveInstanceSettings::Get();
                                 si_sync_buffers();
-                                si_flush_save();
-                                queue_toast("SaveInstance", "Settings reset to defaults");
+                                si_dirty = false;
+                            };
+
+                            if (!si_init)
+                            {
+                                si_cfg = SaveInstanceSettings::Get();
+                                si_sync_buffers();
+                                si_init = true;
                             }
-                            y = top + card_h;
+
+                            auto si_apply_input_style = [&]()
+                            {
+                                PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
+                                PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 6.0f * scale));
+                                PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
+                                PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
+                                PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                                PushStyleColor(ImGuiCol_Text, ImVec4(0.941f, 0.945f, 0.957f, 1.0f));
+                                PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.56f, 0.58f, 0.62f, 1.0f));
+                            };
+                            auto si_pop_input_style = [&]()
+                            {
+                                PopStyleColor(5);
+                                PopStyleVar(2);
+                            };
+
+                            auto si_input_row = [&](const char* id, const char* title, const char* desc,
+                                                    const char* hint, char* buf, size_t buf_sz, std::string& target,
+                                                    float top, bool last) -> bool
+                            {
+                                const float input_w = ImMin(220.0f * scale, (w - card_pad * 2.0f) * 0.48f);
+                                const float input_h = 30.0f * scale;
+                                const float clip_w = w - card_pad * 2.0f - input_w - 12.0f * scale;
+                                sdl->PushClipRect(
+                                    ImVec2(x + card_pad, top + 6.0f * scale),
+                                    ImVec2(x + card_pad + (clip_w > 80.0f * scale ? clip_w : 80.0f * scale),
+                                           top + row_h),
+                                    true);
+                                sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, title);
+                                sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted, desc);
+                                sdl->PopClipRect();
+
+                                SetCursorScreenPos(ImVec2(x + w - card_pad - input_w, top + (row_h - input_h) * 0.5f));
+                                si_apply_input_style();
+                                SetNextItemWidth(input_w);
+                                const bool changed = InputTextWithHint(id, hint, buf, buf_sz);
+                                const bool committed = IsItemDeactivatedAfterEdit();
+                                si_pop_input_style();
+                                if (changed)
+                                {
+                                    target = buf;
+                                    si_mark_dirty();
+                                }
+                                if (committed)
+                                    si_flush_save();
+                                if (!last)
+                                    sep(top + row_h);
+                                return changed;
+                            };
+
+                            auto si_multiline_row = [&](const char* id, const char* title, const char* desc, char* buf,
+                                                        size_t buf_sz, std::string& target, float top,
+                                                        bool last) -> bool
+                            {
+                                const float ml_row_h = 92.0f * scale;
+                                const float box_w = w - card_pad * 2.0f;
+                                const float box_h = 38.0f * scale;
+                                sdl->AddText(ImVec2(x + card_pad, top + 10.0f * scale), kTextPrimary, title);
+                                sdl->AddText(ImVec2(x + card_pad, top + 27.0f * scale), kTextMuted, desc);
+                                SetCursorScreenPos(ImVec2(x + card_pad, top + 46.0f * scale));
+                                si_apply_input_style();
+                                const bool changed = InputTextMultiline(id, buf, buf_sz, ImVec2(box_w, box_h));
+                                const bool committed = IsItemDeactivatedAfterEdit();
+                                si_pop_input_style();
+                                if (changed)
+                                {
+                                    target = buf;
+                                    si_mark_dirty();
+                                }
+                                if (committed)
+                                    si_flush_save();
+                                if (!last)
+                                    sep(top + ml_row_h);
+                                return changed;
+                            };
+
+                            auto si_slider_row = [&](const char* id, const char* title, const char* desc, int* value,
+                                                     int vmin, int vmax, const char* fmt, float top, bool last) -> bool
+                            {
+                                const float slider_w = ImMin(190.0f * scale, (w - card_pad * 2.0f) * 0.42f);
+                                const float clip_w = w - card_pad * 2.0f - slider_w - 12.0f * scale;
+                                sdl->PushClipRect(
+                                    ImVec2(x + card_pad, top + 6.0f * scale),
+                                    ImVec2(x + card_pad + (clip_w > 80.0f * scale ? clip_w : 80.0f * scale),
+                                           top + row_h),
+                                    true);
+                                sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, title);
+                                sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted, desc);
+                                sdl->PopClipRect();
+
+                                const float slider_h = 28.0f * scale;
+                                SetCursorScreenPos(
+                                    ImVec2(x + w - card_pad - slider_w, top + (row_h - slider_h) * 0.5f));
+                                PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * scale);
+                                PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * scale, 4.0f * scale));
+                                PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
+                                PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
+                                PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                                PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.78f, 0.79f, 0.82f, 1.0f));
+                                PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.95f, 0.95f, 0.97f, 1.0f));
+                                SetNextItemWidth(slider_w);
+                                const bool changed = SliderInt(id, value, vmin, vmax, fmt);
+                                const bool committed = IsItemDeactivatedAfterEdit();
+                                PopStyleColor(5);
+                                PopStyleVar(2);
+                                if (changed)
+                                {
+                                    SaveInstanceSettings::Normalize(si_cfg);
+                                    si_mark_dirty();
+                                }
+                                if (committed)
+                                    si_flush_save();
+                                if (!last)
+                                    sep(top + row_h);
+                                return changed;
+                            };
+
+                            // Quick performance profiles + reset.
+                            {
+                                static const struct
+                                {
+                                    const char* label;
+                                    int start;
+                                    int step;
+                                    int max;
+                                } kPresets[] = {
+                                    {"Balanced", 5, 1, 22},
+                                    {"Fast", 10, 2, 56},
+                                    {"Turbo", 16, 4, 96},
+                                    {"Max", 24, 6, 160},
+                                };
+                                const float top = y;
+                                const float card_h = 100.0f * scale;
+                                card(card_h);
+                                sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary, "Quick profiles");
+                                sdl->AddText(ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted,
+                                             "Frame-budget presets; changes apply on the next saveinstance() call.");
+                                const float preset_w = 68.0f * scale;
+                                const float preset_h = 26.0f * scale;
+                                const float chip_y = top + 60.0f * scale;
+                                float cx = x + card_pad;
+                                for (int pi = 0; pi < 4; ++pi)
+                                {
+                                    char pid[32];
+                                    snprintf(pid, sizeof(pid), "##si_preset_%d", pi);
+                                    const bool active = si_cfg.chunkStartMs == kPresets[pi].start &&
+                                                        si_cfg.chunkStepMs == kPresets[pi].step &&
+                                                        si_cfg.chunkMaxMs == kPresets[pi].max;
+                                    SetCursorScreenPos(ImVec2(cx, chip_y));
+                                    if (browser_button(pid, kPresets[pi].label, preset_w, preset_h, active))
+                                    {
+                                        si_cfg.chunkStartMs = kPresets[pi].start;
+                                        si_cfg.chunkStepMs = kPresets[pi].step;
+                                        si_cfg.chunkMaxMs = kPresets[pi].max;
+                                        si_flush_save();
+                                    }
+                                    cx += preset_w + 5.0f * scale;
+                                }
+                                const float reset_w = 112.0f * scale;
+                                SetCursorScreenPos(ImVec2(x + w - card_pad - reset_w, chip_y));
+                                if (browser_button("##si_reset", "Reset defaults", reset_w, preset_h, false))
+                                {
+                                    si_cfg = SaveInstanceSettings::Defaults();
+                                    si_sync_buffers();
+                                    si_flush_save();
+                                    queue_toast("SaveInstance", "Settings reset to defaults");
+                                }
+                                y = top + card_h;
+                            }
+
+                            // Output & naming
+                            {
+                                const float top = y;
+                                const float card_h = 7.0f * row_h + 8.0f * scale;
+                                card(card_h);
+                                float ry = top + 4.0f * scale;
+                                if (toggle_row("##si_use_game_name", "Use game name",
+                                               "Resolve experience name from Roblox APIs for default file names",
+                                               &si_cfg.useGameName, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_add_timestamp", "Add timestamp",
+                                               "Append _YYYY-MM-DD_HH-MM-SS to generated file names",
+                                               &si_cfg.addTimestamp, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_unique_names", "Unique file names",
+                                               "Append _2, _3 instead of overwriting existing saves",
+                                               &si_cfg.uniqueFileNames, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_clipboard", "Copy to clipboard",
+                                               "Copy serialized place XML to clipboard instead of writing a file",
+                                               &si_cfg.copyToClipboard, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_open_folder", "Open folder after save",
+                                               "Open the output folder in Explorer when saving finishes",
+                                               &si_cfg.openFolderAfterSave, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                si_input_row("##si_custom_name", "Custom file name",
+                                             "Optional name override (without .rbxl)", "game name", si_custom_name,
+                                             sizeof(si_custom_name), si_cfg.customFileName, ry, false);
+                                ry += row_h;
+                                si_input_row("##si_subfolder", "Output subfolder",
+                                             "Relative folder inside workspace (empty = workspace root)",
+                                             "workspace root", si_subfolder, sizeof(si_subfolder),
+                                             si_cfg.outputSubfolder, ry, true);
+                                y = top + card_h;
+                            }
+
+                            // What to save
+                            {
+                                const float top = y;
+                                const float card_h = 9.0f * row_h + 8.0f * scale;
+                                card(card_h);
+                                float ry = top + 4.0f * scale;
+                                if (toggle_row(
+                                        "##si_skip_save", "Skip save (fake file)",
+                                        "Don't serialize the game; only write a tiny placeholder file (for tests)",
+                                        &si_cfg.skipSaveInstance, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_decompile", "Decompile scripts",
+                                               "Decompile script bytecode during save (slower)",
+                                               &si_cfg.decompileScripts, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                si_slider_row("##si_decompile_limit", "Decompile limit",
+                                              "Maximum scripts decompiled per save", &si_cfg.decompileLimit, 0, 256,
+                                              "%d scripts", ry, false);
+                                ry += row_h;
+                                si_input_row("##si_decompiler_flags", "Decompiler flags",
+                                             "Optional x-decompile-flags value used when decompiling", "optional flags",
+                                             si_decompiler_flags, sizeof(si_decompiler_flags), si_cfg.decompilerFlags,
+                                             ry, false);
+                                ry += row_h;
+                                if (toggle_row("##si_save_players", "Save Players service",
+                                               "Include the Players service and its children", &si_cfg.savePlayers, ry,
+                                               false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_save_characters", "Save player characters",
+                                               "Include character models currently parented to Workspace",
+                                               &si_cfg.savePlayerCharacters, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_save_nil", "Save nil instances",
+                                               "Include instances from getnilinstances()", &si_cfg.saveNilInstances, ry,
+                                               false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_ignore_archivable", "Skip non-Archivable",
+                                               "Omit instances with Archivable = false", &si_cfg.ignoreArchivable, ry,
+                                               false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_noscripts", "Omit scripts", "Skip all script instances entirely",
+                                               &si_cfg.noscripts, ry, true))
+                                    si_flush_save();
+                                y = top + card_h;
+                            }
+
+                            // Filters
+                            {
+                                const float ml_row_h = 92.0f * scale;
+                                const float top = y;
+                                const float card_h = 5.0f * row_h + 3.0f * ml_row_h + 8.0f * scale;
+                                card(card_h);
+                                float ry = top + 4.0f * scale;
+                                if (toggle_row("##si_skip_derived", "Skip derived & internal",
+                                               "Absolute*, __* and _xml* computed property descriptors",
+                                               &si_cfg.skipDerivedProps, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_skip_part", "Skip part noise",
+                                               "Mass/inertia, friction, surface inputs and duplicate BasePart fields",
+                                               &si_cfg.skipPartNoise, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_skip_legacy", "Skip legacy surface & joint",
+                                               "Legacy surfaces, joints, collision-group and old flags",
+                                               &si_cfg.skipLegacyNoise, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_skip_ui", "Skip UI state noise",
+                                               "Derived layout/text state Studio recomputes", &si_cfg.skipUiNoise, ry,
+                                               false))
+                                    si_flush_save();
+                                ry += row_h;
+                                if (toggle_row("##si_skip_visual", "Skip cosmetic extras",
+                                               "Transparency, ZIndex, LayoutOrder, border size and similar",
+                                               &si_cfg.skipVisualExtras, ry, false))
+                                    si_flush_save();
+                                ry += row_h;
+                                si_multiline_row("##si_ignore_names", "Ignore instance names",
+                                                 "Exact instance.Name matches, comma or newline separated",
+                                                 si_ignore_names, sizeof(si_ignore_names), si_cfg.ignoreNames, ry,
+                                                 false);
+                                ry += ml_row_h;
+                                si_multiline_row("##si_ignore_classes", "Ignore classes",
+                                                 "Exact ClassName matches (whole subtrees skipped)", si_ignore_classes,
+                                                 sizeof(si_ignore_classes), si_cfg.ignoreClasses, ry, false);
+                                ry += ml_row_h;
+                                si_multiline_row("##si_skip_props", "Extra skipped properties",
+                                                 "Exact property names to omit, comma or newline separated",
+                                                 si_skip_props, sizeof(si_skip_props), si_cfg.skipProperties, ry, true);
+                                y = top + card_h;
+                            }
+
+                            // Performance & progress
+                            {
+                                const float top = y;
+                                const float card_h = 5.0f * row_h + 8.0f * scale;
+                                card(card_h);
+                                float ry = top + 4.0f * scale;
+                                si_slider_row("##si_chunk_max", "Frame budget max",
+                                              "Maximum Lua time per frame while saving (ms)", &si_cfg.chunkMaxMs, 8,
+                                              200, "%d ms", ry, false);
+                                ry += row_h;
+                                si_slider_row("##si_chunk_step", "Budget ramp",
+                                              "Milliseconds added each chunk until the cap", &si_cfg.chunkStepMs, 0, 20,
+                                              "%d ms", ry, false);
+                                ry += row_h;
+                                si_slider_row("##si_chunk_start", "Initial budget", "First chunk time budget (ms)",
+                                              &si_cfg.chunkStartMs, 4, 80, "%d ms", ry, false);
+                                ry += row_h;
+                                si_slider_row("##si_timeout", "Slow-instance timeout",
+                                              "Skip an instance taking longer than this (ms)",
+                                              &si_cfg.instanceTimeoutMs, 100, 10000, "%d ms", ry, false);
+                                ry += row_h;
+                                if (toggle_row("##si_progress_window", "Progress window",
+                                               "Show the floating ORION SAVE INSTANCE window with cancel button",
+                                               &si_cfg.showProgressWindow, ry, true))
+                                    si_flush_save();
+                                y = top + card_h;
+                            }
+
+                            y += 10.0f * scale;
+                            sdl->AddText(
+                                ImVec2(x + 2.0f * scale, y), kTextMuted,
+                                "Settings persist in saveinstance.json next to tabs.json and apply to the next save.");
+                            y += GetFontSize() + 6.0f * scale;
+
+                            if (si_dirty &&
+                                std::chrono::steady_clock::now() - si_dirty_since >= std::chrono::milliseconds(400))
+                                si_flush_save();
                         }
-
-                        // Output & naming
-                        {
-                            const float top = y;
-                            const float card_h = 7.0f * row_h + 8.0f * scale;
-                            card(card_h);
-                            float ry = top + 4.0f * scale;
-                            if (toggle_row("##si_use_game_name", "Use game name",
-                                           "Resolve experience name from Roblox APIs for default file names",
-                                           &si_cfg.useGameName, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_add_timestamp", "Add timestamp",
-                                           "Append _YYYY-MM-DD_HH-MM-SS to generated file names", &si_cfg.addTimestamp,
-                                           ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_unique_names", "Unique file names",
-                                           "Append _2, _3 instead of overwriting existing saves",
-                                           &si_cfg.uniqueFileNames, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_clipboard", "Copy to clipboard",
-                                           "Copy serialized place XML to clipboard instead of writing a file",
-                                           &si_cfg.copyToClipboard, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_open_folder", "Open folder after save",
-                                           "Open the output folder in Explorer when saving finishes",
-                                           &si_cfg.openFolderAfterSave, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            si_input_row("##si_custom_name", "Custom file name",
-                                         "Optional name override (without .rbxl)", "game name", si_custom_name,
-                                         sizeof(si_custom_name), si_cfg.customFileName, ry, false);
-                            ry += row_h;
-                            si_input_row("##si_subfolder", "Output subfolder",
-                                         "Relative folder inside workspace (empty = workspace root)", "workspace root",
-                                         si_subfolder, sizeof(si_subfolder), si_cfg.outputSubfolder, ry, true);
-                            y = top + card_h;
-                        }
-
-                        // What to save
-                        {
-                            const float top = y;
-                            const float card_h = 9.0f * row_h + 8.0f * scale;
-                            card(card_h);
-                            float ry = top + 4.0f * scale;
-                            if (toggle_row("##si_skip_save", "Skip save (fake file)",
-                                           "Don't serialize the game; only write a tiny placeholder file (for tests)",
-                                           &si_cfg.skipSaveInstance, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_decompile", "Decompile scripts",
-                                           "Decompile script bytecode during save (slower)", &si_cfg.decompileScripts,
-                                           ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            si_slider_row("##si_decompile_limit", "Decompile limit",
-                                          "Maximum scripts decompiled per save", &si_cfg.decompileLimit, 0, 256,
-                                          "%d scripts", ry, false);
-                            ry += row_h;
-                            si_input_row("##si_decompiler_flags", "Decompiler flags",
-                                         "Optional x-decompile-flags value used when decompiling", "optional flags",
-                                         si_decompiler_flags, sizeof(si_decompiler_flags), si_cfg.decompilerFlags, ry,
-                                         false);
-                            ry += row_h;
-                            if (toggle_row("##si_save_players", "Save Players service",
-                                           "Include the Players service and its children", &si_cfg.savePlayers, ry,
-                                           false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_save_characters", "Save player characters",
-                                           "Include character models currently parented to Workspace",
-                                           &si_cfg.savePlayerCharacters, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_save_nil", "Save nil instances",
-                                           "Include instances from getnilinstances()", &si_cfg.saveNilInstances, ry,
-                                           false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_ignore_archivable", "Skip non-Archivable",
-                                           "Omit instances with Archivable = false", &si_cfg.ignoreArchivable, ry,
-                                           false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_noscripts", "Omit scripts", "Skip all script instances entirely",
-                                           &si_cfg.noscripts, ry, true))
-                                si_flush_save();
-                            y = top + card_h;
-                        }
-
-                        // Filters
-                        {
-                            const float ml_row_h = 92.0f * scale;
-                            const float top = y;
-                            const float card_h = 5.0f * row_h + 3.0f * ml_row_h + 8.0f * scale;
-                            card(card_h);
-                            float ry = top + 4.0f * scale;
-                            if (toggle_row("##si_skip_derived", "Skip derived & internal",
-                                           "Absolute*, __* and _xml* computed property descriptors",
-                                           &si_cfg.skipDerivedProps, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_skip_part", "Skip part noise",
-                                           "Mass/inertia, friction, surface inputs and duplicate BasePart fields",
-                                           &si_cfg.skipPartNoise, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_skip_legacy", "Skip legacy surface & joint",
-                                           "Legacy surfaces, joints, collision-group and old flags",
-                                           &si_cfg.skipLegacyNoise, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_skip_ui", "Skip UI state noise",
-                                           "Derived layout/text state Studio recomputes", &si_cfg.skipUiNoise, ry,
-                                           false))
-                                si_flush_save();
-                            ry += row_h;
-                            if (toggle_row("##si_skip_visual", "Skip cosmetic extras",
-                                           "Transparency, ZIndex, LayoutOrder, border size and similar",
-                                           &si_cfg.skipVisualExtras, ry, false))
-                                si_flush_save();
-                            ry += row_h;
-                            si_multiline_row("##si_ignore_names", "Ignore instance names",
-                                             "Exact instance.Name matches, comma or newline separated", si_ignore_names,
-                                             sizeof(si_ignore_names), si_cfg.ignoreNames, ry, false);
-                            ry += ml_row_h;
-                            si_multiline_row("##si_ignore_classes", "Ignore classes",
-                                             "Exact ClassName matches (whole subtrees skipped)", si_ignore_classes,
-                                             sizeof(si_ignore_classes), si_cfg.ignoreClasses, ry, false);
-                            ry += ml_row_h;
-                            si_multiline_row("##si_skip_props", "Extra skipped properties",
-                                             "Exact property names to omit, comma or newline separated", si_skip_props,
-                                             sizeof(si_skip_props), si_cfg.skipProperties, ry, true);
-                            y = top + card_h;
-                        }
-
-                        // Performance & progress
-                        {
-                            const float top = y;
-                            const float card_h = 5.0f * row_h + 8.0f * scale;
-                            card(card_h);
-                            float ry = top + 4.0f * scale;
-                            si_slider_row("##si_chunk_max", "Frame budget max",
-                                          "Maximum Lua time per frame while saving (ms)", &si_cfg.chunkMaxMs, 8, 200,
-                                          "%d ms", ry, false);
-                            ry += row_h;
-                            si_slider_row("##si_chunk_step", "Budget ramp",
-                                          "Milliseconds added each chunk until the cap", &si_cfg.chunkStepMs, 0, 20,
-                                          "%d ms", ry, false);
-                            ry += row_h;
-                            si_slider_row("##si_chunk_start", "Initial budget", "First chunk time budget (ms)",
-                                          &si_cfg.chunkStartMs, 4, 80, "%d ms", ry, false);
-                            ry += row_h;
-                            si_slider_row("##si_timeout", "Slow-instance timeout",
-                                          "Skip an instance taking longer than this (ms)", &si_cfg.instanceTimeoutMs,
-                                          100, 10000, "%d ms", ry, false);
-                            ry += row_h;
-                            if (toggle_row("##si_progress_window", "Progress window",
-                                           "Show the floating ORION SAVE INSTANCE window with cancel button",
-                                           &si_cfg.showProgressWindow, ry, true))
-                                si_flush_save();
-                            y = top + card_h;
-                        }
-
-                        y += 10.0f * scale;
-                        sdl->AddText(
-                            ImVec2(x + 2.0f * scale, y), kTextMuted,
-                            "Settings persist in saveinstance.json next to tabs.json and apply to the next save.");
-                        y += GetFontSize() + 6.0f * scale;
-
-                        if (si_dirty &&
-                            std::chrono::steady_clock::now() - si_dirty_since >= std::chrono::milliseconds(400))
-                            si_flush_save();
-                    }
                     }
 
                     if (settings_section == 3)
                     {
-                    // AUTO-EXEC MANAGER
-                    section_label("AUTO-EXEC MANAGER");
-                    {
-                        const auto self_info = Instances::GetSelf();
-                        const auto ae_scripts = AutoExec::ListScripts(self_info.placeId);
-                        const float ae_row_h = 34.0f * scale;
-                        const float hdr_h = 40.0f * scale;
-                        const int item_count = static_cast<int>(ae_scripts.size());
-                        const float total_h =
-                            hdr_h + (item_count > 0 ? item_count * ae_row_h : ae_row_h) + 8.0f * scale;
-                        const float top = y;
-                        card(total_h);
+                        // AUTO-EXEC MANAGER
+                        section_label("AUTO-EXEC MANAGER");
+                        {
+                            const auto self_info = Instances::GetSelf();
+                            const auto ae_scripts = AutoExec::ListScripts(self_info.placeId);
+                            const float ae_row_h = 34.0f * scale;
+                            const float hdr_h = 40.0f * scale;
+                            const int item_count = static_cast<int>(ae_scripts.size());
+                            const float total_h =
+                                hdr_h + (item_count > 0 ? item_count * ae_row_h : ae_row_h) + 8.0f * scale;
+                            const float top = y;
+                            card(total_h);
 
-                        float ry = top + 4.0f * scale;
-                        const float ab_h = 24.0f * scale;
-                        const float ab_y = ry + (hdr_h - ab_h) * 0.5f;
-                        sdl->AddText(ImVec2(x + card_pad, ry + (hdr_h - GetFontSize()) * 0.5f), kTextSecondary,
-                                     "Global & per-PlaceId scripts");
+                            float ry = top + 4.0f * scale;
+                            const float ab_h = 24.0f * scale;
+                            const float ab_y = ry + (hdr_h - ab_h) * 0.5f;
+                            sdl->AddText(ImVec2(x + card_pad, ry + (hdr_h - GetFontSize()) * 0.5f), kTextSecondary,
+                                         "Global & per-PlaceId scripts");
 
-                        const bool has_tab = active_tab >= 0 && active_tab < static_cast<int>(editor_tabs.size());
-                        const float save_game_w = 128.0f * scale;
-                        const float save_glob_w = 114.0f * scale;
-                        float ax = x + w - card_pad;
-                        ax -= save_game_w;
-                        SetCursorScreenPos(ImVec2(ax, ab_y));
-                        if (browser_button("##ae_save_game", "+ Save (This Game)", save_game_w, ab_h, false,
-                                           has_tab && self_info.placeId != 0))
-                        {
-                            if (AutoExec::SaveScript(editor_tabs[active_tab].name,
-                                                     editor_tabs[active_tab].editor.GetText(), self_info.placeId))
-                                queue_toast("AutoExec", "Saved to autoexec/" + std::to_string(self_info.placeId));
-                        }
-                        ax -= 5.0f * scale + save_glob_w;
-                        SetCursorScreenPos(ImVec2(ax, ab_y));
-                        if (browser_button("##ae_save_global", "+ Save (Global)", save_glob_w, ab_h, true, has_tab))
-                        {
-                            if (AutoExec::SaveScript(editor_tabs[active_tab].name,
-                                                     editor_tabs[active_tab].editor.GetText(), 0))
-                                queue_toast("AutoExec", "Saved to global autoexec");
-                        }
-                        sep(ry + hdr_h);
-                        ry += hdr_h;
-
-                        if (ae_scripts.empty())
-                        {
-                            sdl->AddText(ImVec2(x + card_pad, ry + (ae_row_h - GetFontSize()) * 0.5f), kTextMuted,
-                                         "No scripts in autoexec folder yet.");
-                        }
-                        else
-                        {
-                            for (int i = 0; i < item_count; ++i)
+                            const bool has_tab = active_tab >= 0 && active_tab < static_cast<int>(editor_tabs.size());
+                            const float save_game_w = 128.0f * scale;
+                            const float save_glob_w = 114.0f * scale;
+                            float ax = x + w - card_pad;
+                            ax -= save_game_w;
+                            SetCursorScreenPos(ImVec2(ax, ab_y));
+                            if (browser_button("##ae_save_game", "+ Save (This Game)", save_game_w, ab_h, false,
+                                               has_tab && self_info.placeId != 0))
                             {
-                                const auto& sc = ae_scripts[i];
-                                char tag[32];
-                                if (sc.placeId == 0)
-                                    snprintf(tag, sizeof(tag), "GLOBAL");
-                                else
-                                    snprintf(tag, sizeof(tag), "%llu", static_cast<unsigned long long>(sc.placeId));
-
-                                const ImVec2 tag_sz = CalcTextSize(tag);
-                                const float tag_w = tag_sz.x + 10.0f * scale;
-                                const float tag_h = 16.0f * scale;
-                                const ImVec2 tp(x + card_pad, ry + (ae_row_h - tag_h) * 0.5f);
-                                sdl->AddRectFilled(tp, ImVec2(tp.x + tag_w, tp.y + tag_h),
-                                                   sc.placeId == 0 ? IM_COL32(34, 34, 40, 255)
-                                                                   : IM_COL32(28, 42, 62, 255),
-                                                   3.0f * scale);
-                                sdl->AddText(ImVec2(tp.x + 5.0f * scale, tp.y + (tag_h - tag_sz.y) * 0.5f),
-                                             kTextSecondary, tag);
-
-                                sdl->AddText(
-                                    ImVec2(tp.x + tag_w + 8.0f * scale, ry + (ae_row_h - GetFontSize()) * 0.5f),
-                                    sc.enabled ? kTextPrimary : kTextMuted, sc.name.c_str());
-
-                                const float eb_h = 22.0f * scale;
-                                const float eb_y = ry + (ae_row_h - eb_h) * 0.5f;
-                                const float tog_w = 62.0f * scale;
-                                const float open_w = 48.0f * scale;
-                                float ex = x + w - card_pad - tog_w;
-
-                                char tog_id[48];
-                                char open_id[48];
-                                snprintf(tog_id, sizeof(tog_id), "##ae_tog_%d", i);
-                                snprintf(open_id, sizeof(open_id), "##ae_open_%d", i);
-
-                                SetCursorScreenPos(ImVec2(ex, eb_y));
-                                if (browser_button(tog_id, sc.enabled ? "Enabled" : "Off", tog_w, eb_h, sc.enabled))
-                                    AutoExec::SetScriptEnabled(sc.fullPath, !sc.enabled);
-
-                                ex -= 5.0f * scale + open_w;
-                                SetCursorScreenPos(ImVec2(ex, eb_y));
-                                if (browser_button(open_id, "Open", open_w, eb_h, false))
-                                {
-                                    std::string src;
-                                    if (AutoExec::ReadScript(sc.fullPath, src))
-                                    {
-                                        add_tab(sc.name, src);
-                                        active_view = 0;
-                                    }
-                                }
-
-                                if (i + 1 < item_count)
-                                    sep(ry + ae_row_h);
-                                ry += ae_row_h;
+                                if (AutoExec::SaveScript(editor_tabs[active_tab].name,
+                                                         editor_tabs[active_tab].editor.GetText(), self_info.placeId))
+                                    queue_toast("AutoExec", "Saved to autoexec/" + std::to_string(self_info.placeId));
                             }
-                        }
+                            ax -= 5.0f * scale + save_glob_w;
+                            SetCursorScreenPos(ImVec2(ax, ab_y));
+                            if (browser_button("##ae_save_global", "+ Save (Global)", save_glob_w, ab_h, true, has_tab))
+                            {
+                                if (AutoExec::SaveScript(editor_tabs[active_tab].name,
+                                                         editor_tabs[active_tab].editor.GetText(), 0))
+                                    queue_toast("AutoExec", "Saved to global autoexec");
+                            }
+                            sep(ry + hdr_h);
+                            ry += hdr_h;
 
-                        y = top + total_h;
-                    }
+                            if (ae_scripts.empty())
+                            {
+                                sdl->AddText(ImVec2(x + card_pad, ry + (ae_row_h - GetFontSize()) * 0.5f), kTextMuted,
+                                             "No scripts in autoexec folder yet.");
+                            }
+                            else
+                            {
+                                for (int i = 0; i < item_count; ++i)
+                                {
+                                    const auto& sc = ae_scripts[i];
+                                    char tag[32];
+                                    if (sc.placeId == 0)
+                                        snprintf(tag, sizeof(tag), "GLOBAL");
+                                    else
+                                        snprintf(tag, sizeof(tag), "%llu", static_cast<unsigned long long>(sc.placeId));
+
+                                    const ImVec2 tag_sz = CalcTextSize(tag);
+                                    const float tag_w = tag_sz.x + 10.0f * scale;
+                                    const float tag_h = 16.0f * scale;
+                                    const ImVec2 tp(x + card_pad, ry + (ae_row_h - tag_h) * 0.5f);
+                                    sdl->AddRectFilled(tp, ImVec2(tp.x + tag_w, tp.y + tag_h),
+                                                       sc.placeId == 0 ? IM_COL32(34, 34, 40, 255)
+                                                                       : IM_COL32(28, 42, 62, 255),
+                                                       3.0f * scale);
+                                    sdl->AddText(ImVec2(tp.x + 5.0f * scale, tp.y + (tag_h - tag_sz.y) * 0.5f),
+                                                 kTextSecondary, tag);
+
+                                    sdl->AddText(
+                                        ImVec2(tp.x + tag_w + 8.0f * scale, ry + (ae_row_h - GetFontSize()) * 0.5f),
+                                        sc.enabled ? kTextPrimary : kTextMuted, sc.name.c_str());
+
+                                    const float eb_h = 22.0f * scale;
+                                    const float eb_y = ry + (ae_row_h - eb_h) * 0.5f;
+                                    const float tog_w = 62.0f * scale;
+                                    const float open_w = 48.0f * scale;
+                                    float ex = x + w - card_pad - tog_w;
+
+                                    char tog_id[48];
+                                    char open_id[48];
+                                    snprintf(tog_id, sizeof(tog_id), "##ae_tog_%d", i);
+                                    snprintf(open_id, sizeof(open_id), "##ae_open_%d", i);
+
+                                    SetCursorScreenPos(ImVec2(ex, eb_y));
+                                    if (browser_button(tog_id, sc.enabled ? "Enabled" : "Off", tog_w, eb_h, sc.enabled))
+                                        AutoExec::SetScriptEnabled(sc.fullPath, !sc.enabled);
+
+                                    ex -= 5.0f * scale + open_w;
+                                    SetCursorScreenPos(ImVec2(ex, eb_y));
+                                    if (browser_button(open_id, "Open", open_w, eb_h, false))
+                                    {
+                                        std::string src;
+                                        if (AutoExec::ReadScript(sc.fullPath, src))
+                                        {
+                                            add_tab(sc.name, src);
+                                            active_view = 0;
+                                        }
+                                    }
+
+                                    if (i + 1 < item_count)
+                                        sep(ry + ae_row_h);
+                                    ry += ae_row_h;
+                                }
+                            }
+
+                            y = top + total_h;
+                        }
                     }
 
                     if (settings_section == 4)
                     {
-                    // LIBRARIES
-                    section_label("LIBRARIES");
-                    {
-                        const int rows = 2;
-                        const float top = y;
-                        card(rows * row_h + 8.0f * scale);
-                        float ry = top + 4.0f * scale;
+                        // LIBRARIES
+                        section_label("LIBRARIES");
+                        {
+                            const int rows = 2;
+                            const float top = y;
+                            card(rows * row_h + 8.0f * scale);
+                            float ry = top + 4.0f * scale;
 
-                        bool oth = FeatureGates::OthEnabled();
-                        if (toggle_row("##set_oth", "OTH library",
-                                       "Applies next inject / teleport; hookfunction stays enabled", &oth, ry, false))
-                            FeatureGates::SetOthEnabled(oth);
-                        ry += row_h;
+                            bool oth = FeatureGates::OthEnabled();
+                            if (toggle_row("##set_oth", "OTH library",
+                                           "Applies next inject / teleport; hookfunction stays enabled", &oth, ry,
+                                           false))
+                                FeatureGates::SetOthEnabled(oth);
+                            ry += row_h;
 
-                        bool raknet = FeatureGates::RaknetEnabled();
-                        if (toggle_row("##set_raknet", "RakNet library",
-                                       "Applies next inject / teleport; packet hooks stay off when disabled", &raknet,
-                                       ry, true))
-                            FeatureGates::SetRaknetEnabled(raknet);
+                            bool raknet = FeatureGates::RaknetEnabled();
+                            if (toggle_row("##set_raknet", "RakNet library",
+                                           "Applies next inject / teleport; packet hooks stay off when disabled",
+                                           &raknet, ry, true))
+                                FeatureGates::SetRaknetEnabled(raknet);
 
-                        y = top + rows * row_h + 8.0f * scale;
-                    }
+                            y = top + rows * row_h + 8.0f * scale;
+                        }
                     }
 
                     if (settings_section == 5)
                     {
-                    // EMULATOR
-                    section_label("EMULATOR");
-                    const orion::emu_api::Api* emu_api = EmuBridge::Api();
-                    if (emu_api)
-                    {
-                        static char emu_status[4096] = {};
-                        const int emu_status_len =
-                            emu_api->status ? emu_api->status(emu_status, sizeof(emu_status)) : 0;
-                        emu_status[sizeof(emu_status) - 1] = '\0';
-
-                        int flag_count = 0;
-                        for (uint32_t i = 0; i < emu_api->flag_count; ++i)
-                            if (emu_api->flags[i].name)
-                                ++flag_count;
-
-                        const float header_h = 64.0f * scale;
-                        const float flag_h = 48.0f * scale;
-                        const float control_row_h = 52.0f * scale;
-                        const float wrap_w = w - card_pad * 2.0f;
-                        const ImVec2 status_sz =
-                            emu_status_len > 0 ? CalcTextSize(emu_status, nullptr, false, wrap_w) : ImVec2(0.0f, 0.0f);
-                        const float status_block = emu_status_len > 0 ? status_sz.y + 14.0f * scale : 0.0f;
-                        const float card_h =
-                            header_h + flag_count * flag_h + control_row_h * 2.0f + status_block + 8.0f * scale;
-
-                        const float top = y;
-                        card(card_h);
-                        float ry = top + 4.0f * scale;
-
-                        sdl->AddText(ImVec2(x + card_pad, ry + 12.0f * scale), kTextPrimary, "Emulator");
-                        sdl->AddText(ImVec2(x + card_pad, ry + 33.0f * scale), kTextMuted,
-                                     emu_api->build ? emu_api->build : "attached");
+                        // EMULATOR
+                        section_label("EMULATOR");
+                        const orion::emu_api::Api* emu_api = EmuBridge::Api();
+                        if (emu_api)
                         {
-                            const char* badge = "Attached";
-                            const ImVec2 bs = CalcTextSize(badge);
-                            const float bw = bs.x + 32.0f * scale;
-                            const float bh = 24.0f * scale;
-                            const float bx = x + w - card_pad - bw;
-                            const float by = ry + (header_h - bh) * 0.5f;
-                            sdl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(26, 44, 34, 255),
-                                               bh * 0.5f);
-                            sdl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(58, 108, 74, 255),
-                                         bh * 0.5f);
-                            sdl->AddCircleFilled(ImVec2(bx + 13.0f * scale, by + bh * 0.5f), 3.0f * scale, kGreen);
-                            sdl->AddText(ImVec2(bx + 22.0f * scale, by + (bh - bs.y) * 0.5f),
-                                         IM_COL32(150, 222, 174, 255), badge);
-                        }
-                        ry += header_h;
-                        sep(ry);
+                            static char emu_status[4096] = {};
+                            const int emu_status_len =
+                                emu_api->status ? emu_api->status(emu_status, sizeof(emu_status)) : 0;
+                            emu_status[sizeof(emu_status) - 1] = '\0';
 
-                        for (uint32_t i = 0; i < emu_api->flag_count; ++i)
-                        {
-                            const orion::emu_api::FlagInfo& flag = emu_api->flags[i];
-                            if (!flag.name)
-                                continue;
-                            PushID(flag.name);
-                            bool on = emu_api->flag_get(flag.name) > 0;
-                            SetCursorScreenPos(ImVec2(x + w - card_pad - toggle_w, ry + (flag_h - toggle_h) * 0.5f));
-                            const bool changed = draw_toggle("##emu_flag", &on, scale);
-                            const bool hovered = IsItemHovered();
-                            PopID();
-                            if (changed)
-                                emu_api->flag_set(flag.name, on ? 1 : 0);
+                            int flag_count = 0;
+                            for (uint32_t i = 0; i < emu_api->flag_count; ++i)
+                                if (emu_api->flags[i].name)
+                                    ++flag_count;
 
-                            const float ty = ry + (flag_h - GetFontSize()) * 0.5f;
-                            sdl->AddText(ImVec2(x + card_pad, ty), kTextPrimary, flag.name);
-                            if (flag.effect == orion::emu_api::Effect::NextAttach)
+                            const float header_h = 64.0f * scale;
+                            const float flag_h = 48.0f * scale;
+                            const float control_row_h = 52.0f * scale;
+                            const float wrap_w = w - card_pad * 2.0f;
+                            const ImVec2 status_sz = emu_status_len > 0
+                                                         ? CalcTextSize(emu_status, nullptr, false, wrap_w)
+                                                         : ImVec2(0.0f, 0.0f);
+                            const float status_block = emu_status_len > 0 ? status_sz.y + 14.0f * scale : 0.0f;
+                            const float card_h =
+                                header_h + flag_count * flag_h + control_row_h * 2.0f + status_block + 8.0f * scale;
+
+                            const float top = y;
+                            card(card_h);
+                            float ry = top + 4.0f * scale;
+
+                            sdl->AddText(ImVec2(x + card_pad, ry + 12.0f * scale), kTextPrimary, "Emulator");
+                            sdl->AddText(ImVec2(x + card_pad, ry + 33.0f * scale), kTextMuted,
+                                         emu_api->build ? emu_api->build : "attached");
                             {
-                                const float name_w = CalcTextSize(flag.name).x;
-                                sdl->AddText(ImVec2(x + card_pad + name_w + 8.0f * scale, ty + 2.0f * scale),
-                                             kTextMuted, "next launch");
+                                const char* badge = "Attached";
+                                const ImVec2 bs = CalcTextSize(badge);
+                                const float bw = bs.x + 32.0f * scale;
+                                const float bh = 24.0f * scale;
+                                const float bx = x + w - card_pad - bw;
+                                const float by = ry + (header_h - bh) * 0.5f;
+                                sdl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(26, 44, 34, 255),
+                                                   bh * 0.5f);
+                                sdl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(58, 108, 74, 255),
+                                             bh * 0.5f);
+                                sdl->AddCircleFilled(ImVec2(bx + 13.0f * scale, by + bh * 0.5f), 3.0f * scale, kGreen);
+                                sdl->AddText(ImVec2(bx + 22.0f * scale, by + (bh - bs.y) * 0.5f),
+                                             IM_COL32(150, 222, 174, 255), badge);
                             }
-                            if (hovered && flag.note && flag.note[0])
-                                SetTooltip("%s", flag.note);
-                            ry += flag_h;
+                            ry += header_h;
                             sep(ry);
-                        }
 
-                        // Console controls
+                            for (uint32_t i = 0; i < emu_api->flag_count; ++i)
+                            {
+                                const orion::emu_api::FlagInfo& flag = emu_api->flags[i];
+                                if (!flag.name)
+                                    continue;
+                                PushID(flag.name);
+                                bool on = emu_api->flag_get(flag.name) > 0;
+                                SetCursorScreenPos(
+                                    ImVec2(x + w - card_pad - toggle_w, ry + (flag_h - toggle_h) * 0.5f));
+                                const bool changed = draw_toggle("##emu_flag", &on, scale);
+                                const bool hovered = IsItemHovered();
+                                PopID();
+                                if (changed)
+                                    emu_api->flag_set(flag.name, on ? 1 : 0);
+
+                                const float ty = ry + (flag_h - GetFontSize()) * 0.5f;
+                                sdl->AddText(ImVec2(x + card_pad, ty), kTextPrimary, flag.name);
+                                if (flag.effect == orion::emu_api::Effect::NextAttach)
+                                {
+                                    const float name_w = CalcTextSize(flag.name).x;
+                                    sdl->AddText(ImVec2(x + card_pad + name_w + 8.0f * scale, ty + 2.0f * scale),
+                                                 kTextMuted, "next launch");
+                                }
+                                if (hovered && flag.note && flag.note[0])
+                                    SetTooltip("%s", flag.note);
+                                ry += flag_h;
+                                sep(ry);
+                            }
+
+                            // Console controls
+                            {
+                                const char* close_label = "Close console";
+                                const char* open_label = "Open console";
+                                const float close_w = chip_btn_width(close_label, scale);
+                                const float open_w = chip_btn_width(open_label, scale);
+                                const float by = ry + (control_row_h - chip_h) * 0.5f;
+                                SetCursorScreenPos(ImVec2(x + w - card_pad - close_w, by));
+                                if (chip_btn("##emu_console_close", close_label, scale))
+                                    emu_api->console(0);
+                                SetCursorScreenPos(ImVec2(x + w - card_pad - close_w - 8.0f * scale - open_w, by));
+                                if (chip_btn("##emu_console_open", open_label, scale))
+                                    emu_api->console(1);
+                                sdl->AddText(ImVec2(x + card_pad, ry + (control_row_h - GetFontSize()) * 0.5f),
+                                             kTextSecondary, "Console");
+                                ry += control_row_h;
+                                sep(ry);
+                            }
+
+                            // HWID profile
+                            {
+                                static char hwid_profile[256] = {};
+                                const float apply_w = chip_btn_width("Apply", scale);
+                                const float field_x = x + card_pad;
+                                const float field_w = w - card_pad * 2.0f - apply_w - 10.0f * scale;
+                                const float field_y = ry + (control_row_h - chip_h) * 0.5f;
+                                SetCursorScreenPos(ImVec2(field_x, field_y));
+                                PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
+                                PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 6.0f * scale));
+                                PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
+                                PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
+                                PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                                SetNextItemWidth(field_w);
+                                InputTextWithHint("##hwid_profile", "HWID profile", hwid_profile, sizeof(hwid_profile));
+                                PopStyleColor(3);
+                                PopStyleVar(2);
+                                SetCursorScreenPos(ImVec2(field_x + field_w + 10.0f * scale, field_y));
+                                if (chip_btn("##emu_apply", "Apply", scale, true) && hwid_profile[0])
+                                    emu_api->seed_set(hwid_profile);
+                                ry += control_row_h;
+                            }
+
+                            if (emu_status_len > 0)
+                            {
+                                sep(ry);
+                                sdl->AddText(GetFont(), GetFontSize(), ImVec2(x + card_pad, ry + 12.0f * scale),
+                                             kTextMuted, emu_status, nullptr, wrap_w);
+                                ry += status_block;
+                            }
+
+                            y = top + card_h;
+                        }
+                        else
                         {
-                            const char* close_label = "Close console";
-                            const char* open_label = "Open console";
-                            const float close_w = chip_btn_width(close_label, scale);
-                            const float open_w = chip_btn_width(open_label, scale);
-                            const float by = ry + (control_row_h - chip_h) * 0.5f;
-                            SetCursorScreenPos(ImVec2(x + w - card_pad - close_w, by));
-                            if (chip_btn("##emu_console_close", close_label, scale))
-                                emu_api->console(0);
-                            SetCursorScreenPos(ImVec2(x + w - card_pad - close_w - 8.0f * scale - open_w, by));
-                            if (chip_btn("##emu_console_open", open_label, scale))
-                                emu_api->console(1);
-                            sdl->AddText(ImVec2(x + card_pad, ry + (control_row_h - GetFontSize()) * 0.5f),
-                                         kTextSecondary, "Console");
-                            ry += control_row_h;
-                            sep(ry);
+                            const float top = y;
+                            card(66.0f * scale);
+                            sdl->AddText(ImVec2(x + card_pad, top + 19.0f * scale), kTextPrimary, "Emulator");
+                            sdl->AddText(ImVec2(x + card_pad, top + 40.0f * scale), kTextMuted,
+                                         "Emulator not attached");
+                            y = top + 66.0f * scale;
                         }
-
-                        // HWID profile
-                        {
-                            static char hwid_profile[256] = {};
-                            const float apply_w = chip_btn_width("Apply", scale);
-                            const float field_x = x + card_pad;
-                            const float field_w = w - card_pad * 2.0f - apply_w - 10.0f * scale;
-                            const float field_y = ry + (control_row_h - chip_h) * 0.5f;
-                            SetCursorScreenPos(ImVec2(field_x, field_y));
-                            PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
-                            PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 6.0f * scale));
-                            PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                            PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                            PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
-                            SetNextItemWidth(field_w);
-                            InputTextWithHint("##hwid_profile", "HWID profile", hwid_profile, sizeof(hwid_profile));
-                            PopStyleColor(3);
-                            PopStyleVar(2);
-                            SetCursorScreenPos(ImVec2(field_x + field_w + 10.0f * scale, field_y));
-                            if (chip_btn("##emu_apply", "Apply", scale, true) && hwid_profile[0])
-                                emu_api->seed_set(hwid_profile);
-                            ry += control_row_h;
-                        }
-
-                        if (emu_status_len > 0)
-                        {
-                            sep(ry);
-                            sdl->AddText(GetFont(), GetFontSize(), ImVec2(x + card_pad, ry + 12.0f * scale), kTextMuted,
-                                         emu_status, nullptr, wrap_w);
-                            ry += status_block;
-                        }
-
-                        y = top + card_h;
-                    }
-                    else
-                    {
-                        const float top = y;
-                        card(66.0f * scale);
-                        sdl->AddText(ImVec2(x + card_pad, top + 19.0f * scale), kTextPrimary, "Emulator");
-                        sdl->AddText(ImVec2(x + card_pad, top + 40.0f * scale), kTextMuted, "Emulator not attached");
-                        y = top + 66.0f * scale;
-                    }
                     }
 
                     if (settings_section == 6)
                     {
-                    // UPDATES
-                    section_label("UPDATES");
-                    {
-                        const int rows = 3;
-                        const float top = y;
-                        card(rows * row_h + 8.0f * scale);
-                        float ry = top + 4.0f * scale;
-
-                        bool auto_update = FeatureGates::AutoUpdateEnabled();
-                        if (toggle_row("##set_autoupdate", "Auto-update",
-                                       "Automatically download new builds on startup", &auto_update, ry, false))
+                        // UPDATES
+                        section_label("UPDATES");
                         {
-                            FeatureGates::SetAutoUpdateEnabled(auto_update);
-                            if (auto_update && Updater::IsUpdateAvailable() && !Updater::IsUpdating())
-                                Updater::TriggerUpdate();
+                            const int rows = 3;
+                            const float top = y;
+                            card(rows * row_h + 8.0f * scale);
+                            float ry = top + 4.0f * scale;
+
+                            bool auto_update = FeatureGates::AutoUpdateEnabled();
+                            if (toggle_row("##set_autoupdate", "Auto-update",
+                                           "Automatically download new builds on startup", &auto_update, ry, false))
+                            {
+                                FeatureGates::SetAutoUpdateEnabled(auto_update);
+                                if (auto_update && Updater::IsUpdateAvailable() && !Updater::IsUpdating())
+                                    Updater::TriggerUpdate();
+                            }
+                            ry += row_h;
+
+                            const bool update_avail = Updater::IsUpdateAvailable();
+                            const bool updating = Updater::IsUpdating();
+                            const std::string upd_msg = Updater::GetStatusMessage();
+                            const char* action = updating ? "Updating..." : (update_avail ? "Update" : "Check");
+                            const float action_w = chip_btn_width(action, scale);
+                            SetCursorScreenPos(ImVec2(x + w - card_pad - action_w, ry + (row_h - chip_h) * 0.5f));
+                            if (chip_btn("##set_update", action, scale, update_avail, false, !updating))
+                            {
+                                if (update_avail)
+                                    Updater::TriggerUpdate();
+                                else
+                                    Updater::TriggerUpdate(false);
+                            }
+                            row_text("Module update", upd_msg.empty() ? "Up to date" : upd_msg.c_str(), ry);
+                            sep(ry + row_h);
+                            ry += row_h;
+
+                            const float unload_w = chip_btn_width("Unload", scale);
+                            SetCursorScreenPos(ImVec2(x + w - card_pad - unload_w, ry + (row_h - chip_h) * 0.5f));
+                            if (chip_btn("##set_unload", "Unload", scale, false, true))
+                                exit(0);
+                            row_text("Unload module", "Detach and exit process", ry);
+
+                            y = top + rows * row_h + 8.0f * scale;
                         }
-                        ry += row_h;
-
-                        const bool update_avail = Updater::IsUpdateAvailable();
-                        const bool updating = Updater::IsUpdating();
-                        const std::string upd_msg = Updater::GetStatusMessage();
-                        const char* action = updating ? "Updating..." : (update_avail ? "Update" : "Check");
-                        const float action_w = chip_btn_width(action, scale);
-                        SetCursorScreenPos(ImVec2(x + w - card_pad - action_w, ry + (row_h - chip_h) * 0.5f));
-                        if (chip_btn("##set_update", action, scale, update_avail, false, !updating))
-                        {
-                            if (update_avail)
-                                Updater::TriggerUpdate();
-                            else
-                                Updater::TriggerUpdate(false);
-                        }
-                        row_text("Module update", upd_msg.empty() ? "Up to date" : upd_msg.c_str(), ry);
-                        sep(ry + row_h);
-                        ry += row_h;
-
-                        const float unload_w = chip_btn_width("Unload", scale);
-                        SetCursorScreenPos(ImVec2(x + w - card_pad - unload_w, ry + (row_h - chip_h) * 0.5f));
-                        if (chip_btn("##set_unload", "Unload", scale, false, true))
-                            exit(0);
-                        row_text("Unload module", "Detach and exit process", ry);
-
-                        y = top + rows * row_h + 8.0f * scale;
-                    }
                     }
 
                     y += 24.0f * scale;
