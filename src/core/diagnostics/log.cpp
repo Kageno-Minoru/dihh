@@ -242,9 +242,8 @@ void Write(const char* text, int length)
             if (bannerLen > 0)
             {
                 DWORD bannerWrittenBytes = 0;
-                WriteFile(state.handle, banner,
-                          static_cast<DWORD>(ClampFormattedLength(bannerLen, sizeof(banner))), &bannerWrittenBytes,
-                          nullptr);
+                WriteFile(state.handle, banner, static_cast<DWORD>(ClampFormattedLength(bannerLen, sizeof(banner))),
+                          &bannerWrittenBytes, nullptr);
             }
             state.bannerWritten = true;
         }
