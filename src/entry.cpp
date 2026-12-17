@@ -12,6 +12,7 @@
 #include "core/updater/updater.hpp"
 #include "handler/tp_handler.hpp"
 #include "renderer/graphics.hpp"
+#include "renderer/ui/ui.hpp"
 #include "utils/utils.hpp"
 
 #include <windows.h>
@@ -137,6 +138,7 @@ void MainThread(HMODULE hModule)
     TpHandler::Initialize();
 
     module::core::graphics::graphics->initialize();
+    module::core::graphics::ui::c_ui::queue_toast("Orion", "Welcome to Orion");
 }
 
 // Called by the emulator (see orion::emu_api::ATTACH_EXPORT) on its loader

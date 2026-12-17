@@ -1812,8 +1812,18 @@ end
     // console shows the executor is alive without needing to run a script.
     std::string bannerScript = R"LUA(
 pcall(function()
-    local out = (typeof(print) == "function") and print or warn
-    pcall(out, "Module are working")
+    local logged = false
+    pcall(function()
+        local logService = game:GetService("LogService")
+        if logService and typeof(logService.Info) == "function" then
+            logService:Info("Orion Ready")
+            logged = true
+        end
+    end)
+    if not logged then
+        local out = (typeof(print) == "function") and print or warn
+        pcall(out, "Orion Ready")
+    end
 end)
 )LUA";
 

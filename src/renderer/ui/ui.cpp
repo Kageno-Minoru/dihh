@@ -3855,25 +3855,127 @@ void module::core::graphics::ui::c_ui::draw()
             else if (active_view == 2)
             {
                 // ── Settings ──
+                static int settings_section = 0;
+                static bool settings_reset_scroll = false;
+                static const char* kSettingsTabs[] = {"Interface", "Performance", "SaveInstance", "Auto-Exec",
+                                                      "Libraries", "Emulator",   "Updates"};
+                static const char* kSettingsSubtitles[] = {
+                    "Overlay, keybind and diagnostic options",
+                    "FPS cap, AFK rendering and server tools",
+                    "Save place defaults, filters and performance",
+                    "Global and per-place auto-exec scripts",
+                    "Runtime library toggles",
+                    "Emulator flags, console and HWID profile",
+                    "Module updates and unloading",
+                };
+                constexpr int kSettingsTabCount =
+                    static_cast<int>(sizeof(kSettingsTabs) / sizeof(kSettingsTabs[0]));
+                const float settings_nav_w = 170.0f * scale;
+                const float settings_content_w = main_w - settings_nav_w;
+
                 PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-                BeginChild("##settings_scroll", ImVec2(main_w, body_h), false);
+                BeginChild("##settings_nav", ImVec2(settings_nav_w, body_h), false,
+                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                {
+                    ImDrawList* ndl = GetWindowDrawList();
+                    const ImVec2 n_org = GetWindowPos();
+                    ndl->AddLine(ImVec2(n_org.x + settings_nav_w - 1.0f, n_org.y),
+                                 ImVec2(n_org.x + settings_nav_w - 1.0f, n_org.y + body_h), kBorder, 1.0f);
+                    const float nav_pad_x = 12.0f * scale;
+                    const float tab_h = 38.0f * scale;
+                    const float tab_gap = 5.0f * scale;
+                    const float tab_w = settings_nav_w - nav_pad_x * 2.0f - 1.0f;
+                    const float tabs_top_rel = 50.0f * scale;
+                    float ty = n_org.y + 26.0f * scale;
+                    ndl->AddText(GetFont(), 12.0f * scale, ImVec2(n_org.x + nav_pad_x + 4.0f * scale, ty), kTextMuted,
+                                 "SETTINGS");
+                    ty += 24.0f * scale;
+
+                    // Sliding active tab pill + eased text/hover transitions.
+                    static float settings_active_rel = tabs_top_rel;
+                    static bool settings_active_rel_init = false;
+                    const float target_rel = tabs_top_rel + settings_section * (tab_h + tab_gap);
+                    if (!settings_active_rel_init)
+                    {
+                        settings_active_rel = target_rel;
+                        settings_active_rel_init = true;
+                    }
+                    else
+                    {
+                        const float k = ImMin(1.0f, GetIO().DeltaTime * 14.0f);
+                        settings_active_rel += (target_rel - settings_active_rel) * k;
+                        if (ImFabs(target_rel - settings_active_rel) < 0.05f * scale)
+                            settings_active_rel = target_rel;
+                    }
+                    const ImVec2 pill_p(n_org.x + nav_pad_x, n_org.y + settings_active_rel);
+                    ndl->AddRectFilled(pill_p, ImVec2(pill_p.x + tab_w, pill_p.y + tab_h),
+                                       IM_COL32(255, 255, 255, 20), 9.0f * scale);
+                    ndl->AddRect(pill_p, ImVec2(pill_p.x + tab_w, pill_p.y + tab_h), IM_COL32(255, 255, 255, 34),
+                                 9.0f * scale);
+                    ndl->AddRectFilled(ImVec2(pill_p.x + 8.0f * scale, pill_p.y + 10.0f * scale),
+                                       ImVec2(pill_p.x + 11.0f * scale, pill_p.y + tab_h - 10.0f * scale),
+                                       kTextPrimary, 1.5f * scale);
+
+                    for (int i = 0; i < kSettingsTabCount; ++i)
+                    {
+                        char id[32];
+                        char activeId[48];
+                        snprintf(id, sizeof(id), "##settings_tab_%d", i);
+                        snprintf(activeId, sizeof(activeId), "##settings_tab_active_%d", i);
+                        const ImVec2 p(n_org.x + nav_pad_x, ty);
+                        SetCursorScreenPos(p);
+                        const bool clicked = InvisibleButton(id, ImVec2(tab_w, tab_h));
+                        const bool hovered = IsItemHovered();
+                        const bool active = settings_section == i;
+                        const float hover_t = smooth_value_key(GetID(id), hovered ? 1.0f : 0.0f, 20.0f);
+                        const float active_t = smooth_value_key(GetID(activeId), active ? 1.0f : 0.0f, 20.0f);
+                        if (!active && hover_t > 0.01f)
+                        {
+                            ndl->AddRectFilled(p, ImVec2(p.x + tab_w, p.y + tab_h),
+                                               IM_COL32(255, 255, 255, static_cast<int>(10.0f * hover_t)),
+                                               9.0f * scale);
+                        }
+                        const float highlight = active_t > hover_t ? active_t : hover_t;
+                        const ImU32 text_col = mix_color(kTextSecondary, kTextPrimary, highlight);
+                        const float shift = 2.0f * scale * highlight;
+                        ndl->AddText(ImVec2(p.x + 20.0f * scale + shift, p.y + (tab_h - GetFontSize()) * 0.5f),
+                                     text_col, kSettingsTabs[i]);
+                        if (clicked && settings_section != i)
+                        {
+                            settings_section = i;
+                            settings_reset_scroll = true;
+                        }
+                        ty += tab_h + tab_gap;
+                    }
+                }
+                EndChild();
+                SameLine(0.0f, 0.0f);
+                BeginChild("##settings_scroll", ImVec2(settings_content_w, body_h), false);
+                if (settings_reset_scroll)
+                {
+                    SetScrollY(0.0f);
+                    settings_reset_scroll = false;
+                }
                 {
                     ImDrawList* sdl = GetWindowDrawList();
                     const ImVec2 s_org = GetWindowPos();
                     const float scroll = GetScrollY();
                     const float pad_x = 28.0f * scale;
                     const float max_col = 660.0f * scale;
-                    const float w = ImMin(max_col, main_w - pad_x * 2.0f);
-                    const float x = s_org.x + (main_w - w) * 0.5f;
+                    const float w = ImMin(max_col, settings_content_w - pad_x * 2.0f);
+                    const float x = s_org.x + (settings_content_w - w) * 0.5f;
                     float y = s_org.y + 28.0f * scale - scroll;
 
                     ImFont* bold_font = GetIO().Fonts->Fonts.Size > 2 ? GetIO().Fonts->Fonts[2] : GetFont();
+                    const int active_section =
+                        (settings_section >= 0 && settings_section < kSettingsTabCount) ? settings_section : 0;
+                    const char* active_title = kSettingsTabs[active_section];
+                    const char* active_subtitle = kSettingsSubtitles[active_section];
                     const float title_sz = 26.0f * scale;
-                    const ImVec2 title_ts = bold_font->CalcTextSizeA(title_sz, FLT_MAX, 0.0f, "Settings");
-                    sdl->AddText(bold_font, title_sz, ImVec2(x, y), kTextPrimary, "Settings");
+                    const ImVec2 title_ts = bold_font->CalcTextSizeA(title_sz, FLT_MAX, 0.0f, active_title);
+                    sdl->AddText(bold_font, title_sz, ImVec2(x, y), kTextPrimary, active_title);
                     y += title_ts.y + 2.0f * scale;
-                    sdl->AddText(ImVec2(x + 1.0f * scale, y), kTextMuted,
-                                 "Overlay, libraries, saveinstance and emulator options");
+                    sdl->AddText(ImVec2(x + 1.0f * scale, y), kTextMuted, active_subtitle);
                     y += GetFontSize() + 12.0f * scale;
 
                     const float card_pad = 18.0f * scale;
@@ -3918,6 +4020,8 @@ void module::core::graphics::ui::c_ui::draw()
                         return changed;
                     };
 
+                    if (settings_section == 0)
+                    {
                     // INTERFACE
                     section_label("INTERFACE");
                     {
@@ -3970,7 +4074,10 @@ void module::core::graphics::ui::c_ui::draw()
 
                         y = top + rows * row_h + 8.0f * scale;
                     }
+                    }
 
+                    if (settings_section == 1)
+                    {
                     // PERFORMANCE & SERVER TOOLS
                     section_label("PERFORMANCE & SERVER TOOLS");
                     {
@@ -4086,7 +4193,10 @@ void module::core::graphics::ui::c_ui::draw()
 
                         y = top + rows * row_h + 8.0f * scale;
                     }
+                    }
 
+                    if (settings_section == 2)
+                    {
                     // SAVEINSTANCE
                     section_label("SAVEINSTANCE");
                     {
@@ -4348,9 +4458,14 @@ void module::core::graphics::ui::c_ui::draw()
                         // What to save
                         {
                             const float top = y;
-                            const float card_h = 8.0f * row_h + 8.0f * scale;
+                            const float card_h = 9.0f * row_h + 8.0f * scale;
                             card(card_h);
                             float ry = top + 4.0f * scale;
+                            if (toggle_row("##si_skip_save", "Skip save (fake file)",
+                                           "Don't serialize the game; only write a tiny placeholder file (for tests)",
+                                           &si_cfg.skipSaveInstance, ry, false))
+                                si_flush_save();
+                            ry += row_h;
                             if (toggle_row("##si_decompile", "Decompile scripts",
                                            "Decompile script bytecode during save (slower)", &si_cfg.decompileScripts,
                                            ry, false))
@@ -4475,7 +4590,10 @@ void module::core::graphics::ui::c_ui::draw()
                             std::chrono::steady_clock::now() - si_dirty_since >= std::chrono::milliseconds(400))
                             si_flush_save();
                     }
+                    }
 
+                    if (settings_section == 3)
+                    {
                     // AUTO-EXEC MANAGER
                     section_label("AUTO-EXEC MANAGER");
                     {
@@ -4585,7 +4703,10 @@ void module::core::graphics::ui::c_ui::draw()
 
                         y = top + total_h;
                     }
+                    }
 
+                    if (settings_section == 4)
+                    {
                     // LIBRARIES
                     section_label("LIBRARIES");
                     {
@@ -4608,7 +4729,10 @@ void module::core::graphics::ui::c_ui::draw()
 
                         y = top + rows * row_h + 8.0f * scale;
                     }
+                    }
 
+                    if (settings_section == 5)
+                    {
                     // EMULATOR
                     section_label("EMULATOR");
                     const orion::emu_api::Api* emu_api = EmuBridge::Api();
@@ -4747,7 +4871,10 @@ void module::core::graphics::ui::c_ui::draw()
                         sdl->AddText(ImVec2(x + card_pad, top + 40.0f * scale), kTextMuted, "Emulator not attached");
                         y = top + 66.0f * scale;
                     }
+                    }
 
+                    if (settings_section == 6)
+                    {
                     // UPDATES
                     section_label("UPDATES");
                     {
@@ -4790,6 +4917,7 @@ void module::core::graphics::ui::c_ui::draw()
                         row_text("Unload module", "Detach and exit process", ry);
 
                         y = top + rows * row_h + 8.0f * scale;
+                    }
                     }
 
                     y += 24.0f * scale;

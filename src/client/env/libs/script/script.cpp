@@ -1069,43 +1069,66 @@ __forceinline int getscripts(lua_State* L)
     return 1;
 }
 
-int PushGCObjectsOfType(lua_State* L, int targetType, int reserveHint)
+struct GCPauseGuard
+{
+    global_State* g = nullptr;
+    size_t saved = 0;
+    explicit GCPauseGuard(lua_State* L)
+    {
+        if (L && L->global)
+        {
+            g = L->global;
+            saved = g->GCthreshold;
+            g->GCthreshold = SIZE_MAX;
+        }
+    }
+    ~GCPauseGuard()
+    {
+        if (g)
+            g->GCthreshold = saved;
+    }
+    GCPauseGuard(const GCPauseGuard&) = delete;
+    GCPauseGuard& operator=(const GCPauseGuard&) = delete;
+};
+
+inline void PushGCObjectRaw(lua_State* L, GCObject* gcObj, int tt)
+{
+    lua_rawcheckstack(L, 2);
+    luaC_threadbarrier(L);
+    L->top->value.gc = gcObj;
+    L->top->tt = static_cast<uint8_t>(tt);
+    incr_top(L);
+}
+
+// Collects matching GC objects into a C++ vector instead of building a full
+// Lua table (avoids rawseti/rawgeti overhead for every candidate).
+std::vector<GCObject*> CollectGCObjectsOfType(lua_State* L, int targetType)
 {
     lua_rawcheckstack(L, 4);
     luaC_threadbarrier(L);
 
-    lua_createtable(L, reserveHint, 0);
+    std::vector<GCObject*> objects;
+    objects.reserve(4096);
 
     struct GCOTypeContext
     {
         lua_State* luaThread;
         int targetType;
-        int itemsFound;
-    } ctx{L, targetType, 0};
-
-    const auto oldGCThreshold = L->global->GCthreshold;
-    L->global->GCthreshold = SIZE_MAX;
+        std::vector<GCObject*>* objects;
+    } ctx{L, targetType, &objects};
 
     luaM_visitgco(L, &ctx,
                   [](void* rawCtx, lua_Page*, GCObject* gcObj) -> bool
                   {
                       auto* c = static_cast<GCOTypeContext*>(rawCtx);
-                      lua_State* t = c->luaThread;
-                      if (isdead(t->global, gcObj))
+                      if (isdead(c->luaThread->global, gcObj))
                           return false;
                       if (gcObj->gch.tt == c->targetType)
-                      {
-                          lua_rawcheckstack(t, 2);
-                          t->top->value.gc = gcObj;
-                          t->top->tt = c->targetType;
-                          incr_top(t);
-                          lua_rawseti(t, -2, ++c->itemsFound);
-                      }
+                          c->objects->push_back(gcObj);
                       return false;
                   });
 
-    L->global->GCthreshold = oldGCThreshold;
-    return ctx.itemsFound;
+    return objects;
 }
 
 // Snapshot grace for getgc: the result table is weak (kvs), so the next GC
@@ -2853,15 +2876,10 @@ inline std::string getFunctionName(lua_State* L, int funcIndex)
     return result;
 }
 
-inline bool functionHasConstants(lua_State* L, int funcIndex, int constantsIndex)
+inline bool functionHasConstants(lua_State* L, Closure* cl, int constantsIndex)
 {
     if (!lua_istable(L, constantsIndex))
         return true;
-
-    const TValue* fnObj = luaA_toobject(L, funcIndex);
-    if (!fnObj || !ttisfunction(fnObj))
-        return false;
-    Closure* cl = clvalue(fnObj);
     if (!cl || cl->isC || !cl->l.p)
         return false;
 
@@ -2900,15 +2918,10 @@ inline bool functionHasConstants(lua_State* L, int funcIndex, int constantsIndex
     return true;
 }
 
-inline bool functionHasUpvalues(lua_State* L, int funcIndex, int upvaluesIndex)
+inline bool functionHasUpvalues(lua_State* L, Closure* cl, int upvaluesIndex)
 {
     if (!lua_istable(L, upvaluesIndex))
         return true;
-
-    const TValue* fnObj = luaA_toobject(L, funcIndex);
-    if (!fnObj || !ttisfunction(fnObj))
-        return false;
-    Closure* cl = clvalue(fnObj);
     if (!cl || cl->isC)
         return false;
 
@@ -3032,12 +3045,12 @@ inline int filtergc(lua_State* L)
             keyTypesIdx = fetchOpt("KeyTypes");
         }
 
-        const int gcCount = PushGCObjectsOfType(L, LUA_TTABLE, 4096);
-        const int gcTable = lua_gettop(L);
+        GCPauseGuard gcGuard(L);
+        const std::vector<GCObject*> tableObjects = CollectGCObjectsOfType(L, LUA_TTABLE);
 
-        for (int i = 1; i <= gcCount; ++i)
+        for (GCObject* gcObj : tableObjects)
         {
-            lua_rawgeti(L, gcTable, i);
+            PushGCObjectRaw(L, gcObj, LUA_TTABLE);
             bool passed = true;
             const int currentTable = lua_gettop(L);
 
@@ -3177,14 +3190,19 @@ inline int filtergc(lua_State* L)
 
         const bool requiresLClosure = hasHash || constantsIdx != 0 || upvaluesIdx != 0 || hasConstantCount;
 
-        const int gcCount = PushGCObjectsOfType(L, LUA_TFUNCTION, 4096);
-        const int gcTable = lua_gettop(L);
-
-        for (int i = 1; i <= gcCount; ++i)
+        GCPauseGuard gcGuard(L);
+        const std::vector<GCObject*> functionObjects = CollectGCObjectsOfType(L, LUA_TFUNCTION);
+        std::unordered_map<const Proto*, std::string> protoHashCache;
+        std::vector<unsigned char> protoScratch;
+        if (hasHash)
         {
-            lua_rawgeti(L, gcTable, i);
-            const int currentFunc = lua_gettop(L);
-            Closure* currentClosure = clvalue(luaA_toobject(L, currentFunc));
+            protoHashCache.reserve(256);
+            protoScratch.reserve(1024);
+        }
+
+        for (GCObject* gcObj : functionObjects)
+        {
+            Closure* currentClosure = reinterpret_cast<Closure*>(gcObj);
             const bool isCClosure = currentClosure->isC != 0;
             bool passed = true;
 
@@ -3228,36 +3246,47 @@ inline int filtergc(lua_State* L)
 
             if (passed && scriptIdx)
             {
+                PushGCObjectRaw(L, gcObj, LUA_TFUNCTION);
+                const int currentFunc = lua_gettop(L);
                 lua_getfenv(L, currentFunc);
                 lua_getfield(L, -1, ("script"));
                 passed = FilterGCUtils::lua_equal_tuff(L, -1, scriptIdx);
-                lua_pop(L, 2);
+                lua_pop(L, 3);
             }
 
             if (passed && hasHash)
             {
-                Proto* proto = currentClosure->l.p;
-                const std::vector<unsigned char> protoBytes = Crypt::getProtoBytes(proto);
-                const std::string hash =
-                    shatobyfron(std::string(reinterpret_cast<const char*>(protoBytes.data()), protoBytes.size()));
+                const Proto* proto = currentClosure->l.p;
+                const auto cached = protoHashCache.find(proto);
+                std::string hash;
+                if (cached != protoHashCache.end())
+                {
+                    hash = cached->second;
+                }
+                else
+                {
+                    protoScratch.clear();
+                    Crypt::appendProtoBytes(proto, protoScratch);
+                    hash = shatobyfron(
+                        std::string(reinterpret_cast<const char*>(protoScratch.data()), protoScratch.size()));
+                    protoHashCache.emplace(proto, hash);
+                }
                 passed = requiredHash && hash == requiredHash;
             }
 
             if (passed && constantsIdx)
-                passed = FilterGCUtils::functionHasConstants(L, currentFunc, constantsIdx);
+                passed = FilterGCUtils::functionHasConstants(L, currentClosure, constantsIdx);
 
             if (passed && upvaluesIdx)
-                passed = FilterGCUtils::functionHasUpvalues(L, currentFunc, upvaluesIdx);
+                passed = FilterGCUtils::functionHasUpvalues(L, currentClosure, upvaluesIdx);
 
             if (passed)
             {
+                PushGCObjectRaw(L, gcObj, LUA_TFUNCTION);
                 if (returnOne)
                     return 1;
-                lua_pushvalue(L, currentFunc);
                 lua_rawseti(L, matchesIndex, ++matchCount);
             }
-
-            lua_pop(L, 1);
         }
 
         lua_settop(L, matchesIndex);
@@ -3273,11 +3302,11 @@ inline int filtergc(lua_State* L)
             lua_pop(L, 1);
         }
 
-        const int gcCount = PushGCObjectsOfType(L, LUA_TTHREAD, 256);
-        const int gcTable = lua_gettop(L);
-        for (int i = 1; i <= gcCount; ++i)
+        GCPauseGuard gcGuard(L);
+        const std::vector<GCObject*> threadObjects = CollectGCObjectsOfType(L, LUA_TTHREAD);
+        for (GCObject* gcObj : threadObjects)
         {
-            lua_rawgeti(L, gcTable, i);
+            PushGCObjectRaw(L, gcObj, LUA_TTHREAD);
             const bool passed = !(ignoreExecutor && FilterGCUtils::isExecutorThreadValue(L, lua_gettop(L)));
             if (passed)
             {
@@ -3319,11 +3348,11 @@ inline int filtergc(lua_State* L)
                 lua_pop(L, 1);
         }
 
-        const int gcCount = PushGCObjectsOfType(L, LUA_TUSERDATA, 2048);
-        const int gcTable = lua_gettop(L);
-        for (int i = 1; i <= gcCount; ++i)
+        GCPauseGuard gcGuard(L);
+        const std::vector<GCObject*> userdataObjects = CollectGCObjectsOfType(L, LUA_TUSERDATA);
+        for (GCObject* gcObj : userdataObjects)
         {
-            lua_rawgeti(L, gcTable, i);
+            PushGCObjectRaw(L, gcObj, LUA_TUSERDATA);
             bool passed = true;
             const int currentUd = lua_gettop(L);
 

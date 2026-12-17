@@ -31,6 +31,7 @@ int getfunctionhash(lua_State* L);
 int getfunctionbytecode(lua_State* L);
 
 std::size_t calculateProtoBytesSize(const Proto* proto);
+void appendProtoBytes(const Proto* proto, std::vector<unsigned char>& protoBytes);
 std::vector<unsigned char> getProtoBytes(const Proto* proto);
 
 void register_lib(lua_State* L);

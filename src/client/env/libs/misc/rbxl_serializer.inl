@@ -15,14 +15,53 @@ bool g_class_registered = false;
 ULONGLONG g_showTick = 0;
 bool g_hoverClose = false;
 bool g_trackingMouse = false;
+int g_targetX = 0;
+int g_targetY = 28;
+int g_currentAlpha = 0;
+bool g_closing = false;
+ULONGLONG g_closeTick = 0;
+int g_closeStartAlpha = 0;
+constexpr int kSlideInDistance = 26;
+constexpr int kSlideInMs = 280;
+constexpr int kFadeOutMs = 140;
 
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg)
     {
     case WM_TIMER:
+    {
+        const ULONGLONG now = GetTickCount64();
+        if (g_closing)
+        {
+            double t = static_cast<double>(now - g_closeTick) / static_cast<double>(kFadeOutMs);
+            if (t > 1.0)
+                t = 1.0;
+            g_currentAlpha = static_cast<int>(g_closeStartAlpha * (1.0 - t));
+            if (g_currentAlpha < 0)
+                g_currentAlpha = 0;
+            SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(g_currentAlpha), LWA_ALPHA);
+            if (t >= 1.0)
+            {
+                KillTimer(hwnd, 1);
+                DestroyWindow(hwnd);
+                return 0;
+            }
+        }
+        else
+        {
+            double t = static_cast<double>(now - g_showTick) / static_cast<double>(kSlideInMs);
+            if (t > 1.0)
+                t = 1.0;
+            const double ease = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+            g_currentAlpha = static_cast<int>(255.0 * ease);
+            const int x = g_targetX - static_cast<int>(kSlideInDistance * (1.0 - ease));
+            SetWindowPos(hwnd, nullptr, x, g_targetY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(g_currentAlpha), LWA_ALPHA);
+        }
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
+    }
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
@@ -39,63 +78,95 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HGDIOBJ oldbmp = SelectObject(mem, bmp);
         SetBkMode(mem, TRANSPARENT);
 
-        // Rounded dark card matching the internal UI theme.
+        // Dark rounded card matching the top-right toast notifications.
         HBRUSH bg = CreateSolidBrush(RGB(17, 17, 20));
-        HPEN border = CreatePen(PS_SOLID, 1, RGB(52, 53, 60));
+        HPEN border = CreatePen(PS_SOLID, 1, RGB(56, 56, 62));
         HGDIOBJ oldPen = SelectObject(mem, border);
         HGDIOBJ oldBrush = SelectObject(mem, bg);
-        RoundRect(mem, 0, 0, w, h, 22, 22);
+        RoundRect(mem, 0, 0, w, h, 14, 14);
         SelectObject(mem, oldBrush);
         SelectObject(mem, oldPen);
         DeleteObject(bg);
         DeleteObject(border);
 
-        HFONT font = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        // Status dot with a gently pulsing halo (same visual as toast cards).
+        {
+            const int dot_x = 22;
+            const int dot_y = 19;
+            const double pulse = 0.5 + 0.5 * sin(static_cast<double>(GetTickCount64() - g_showTick) / 220.0);
+            const int haloR = 5 + static_cast<int>(pulse * 2.0);
+            const int haloV = 32 + static_cast<int>(pulse * 10.0);
+            HBRUSH haloTrack = CreateSolidBrush(RGB(haloV, haloV + 1, haloV + 5));
+            HGDIOBJ hOld = SelectObject(mem, haloTrack);
+            HGDIOBJ hPen = SelectObject(mem, GetStockObject(NULL_PEN));
+            Ellipse(mem, dot_x - haloR, dot_y - haloR, dot_x + haloR, dot_y + haloR);
+            SelectObject(mem, hOld);
+            SelectObject(mem, hPen);
+            DeleteObject(haloTrack);
+            HBRUSH dotBrush = CreateSolidBrush(RGB(224, 226, 232));
+            HGDIOBJ dOld = SelectObject(mem, dotBrush);
+            HGDIOBJ dPen = SelectObject(mem, GetStockObject(NULL_PEN));
+            Ellipse(mem, dot_x - 3, dot_y - 3, dot_x + 3, dot_y + 3);
+            SelectObject(mem, dOld);
+            SelectObject(mem, dPen);
+            DeleteObject(dotBrush);
+        }
+
+        // Small muted title.
+        HFONT font = CreateFontW(-12, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
                                  L"Segoe UI");
         HGDIOBJ oldFont = font ? SelectObject(mem, font) : nullptr;
-        SetTextColor(mem, RGB(242, 243, 246));
-        RECT title{18, 10, w - 58, 36};
-        DrawTextW(mem, L"ORION  SAVE INSTANCE", -1, &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        SetTextColor(mem, RGB(154, 158, 168));
+        RECT title{34, 10, w - 42, 26};
+        DrawTextW(mem, L"SAVE INSTANCE", -1, &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         if (oldFont)
             SelectObject(mem, oldFont);
         if (font)
             DeleteObject(font);
 
         // Rounded close/cancel button.
-        RECT closeRect{w - 38, 8, w - 12, 34};
-        HBRUSH closeBg = CreateSolidBrush(g_hoverClose ? RGB(52, 53, 60) : RGB(32, 33, 38));
+        RECT closeRect{w - 31, 8, w - 9, 30};
+        HBRUSH closeBg = CreateSolidBrush(g_hoverClose ? RGB(56, 56, 62) : RGB(32, 33, 38));
         HGDIOBJ cbOld = SelectObject(mem, closeBg);
-        HGDIOBJ cbPen = SelectObject(mem, GetStockObject(NULL_PEN));
-        RoundRect(mem, closeRect.left, closeRect.top, closeRect.right, closeRect.bottom, 12, 12);
+        HGDIOBJ cbPen = SelectObject(mem, CreatePen(PS_SOLID, 1, RGB(56, 56, 62)));
+        RoundRect(mem, closeRect.left, closeRect.top, closeRect.right, closeRect.bottom, 10, 10);
+        DeleteObject(SelectObject(mem, cbPen));
         SelectObject(mem, cbOld);
-        SelectObject(mem, cbPen);
         DeleteObject(closeBg);
-        SetTextColor(mem, g_hoverClose ? RGB(255, 255, 255) : RGB(178, 181, 190));
-        DrawTextW(mem, L"X", -1, &closeRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
-        // Info line.
-        HFONT smallFont = CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        HFONT closeFont = CreateFontW(-11, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
                                       L"Segoe UI");
-        HGDIOBJ oldSmall = smallFont ? SelectObject(mem, smallFont) : nullptr;
-        SetTextColor(mem, RGB(156, 159, 169));
+        HGDIOBJ oldCloseFont = closeFont ? SelectObject(mem, closeFont) : nullptr;
+        SetTextColor(mem, g_hoverClose ? RGB(255, 255, 255) : RGB(178, 181, 190));
+        DrawTextW(mem, L"X", -1, &closeRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if (oldCloseFont)
+            SelectObject(mem, oldCloseFont);
+        if (closeFont)
+            DeleteObject(closeFont);
+
+        // Main info line.
+        HFONT infoFont = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                     OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
+                                     L"Segoe UI");
+        HGDIOBJ oldInfo = infoFont ? SelectObject(mem, infoFont) : nullptr;
+        SetTextColor(mem, RGB(240, 241, 244));
         wchar_t info[160];
         swprintf_s(info, L"Instances: %lld     Written: %.2f MB",
                    static_cast<long long>(g_instances.load(std::memory_order_relaxed)),
                    static_cast<double>(g_bytes.load(std::memory_order_relaxed)) / (1024.0 * 1024.0));
-        RECT line{18, 34, w - 18, 56};
+        RECT line{34, 26, w - 18, 48};
         DrawTextW(mem, info, -1, &line, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        if (oldSmall)
-            SelectObject(mem, oldSmall);
-        if (smallFont)
-            DeleteObject(smallFont);
+        if (oldInfo)
+            SelectObject(mem, oldInfo);
+        if (infoFont)
+            DeleteObject(infoFont);
 
-        // Rounded progress track.
-        RECT track{18, 72, w - 18, 82};
+        // Thin rounded progress track near the bottom, like toast progress lines.
+        RECT track{18, h - 17, w - 18, h - 13};
         const int trackH = track.bottom - track.top;
         const int trackW = track.right - track.left;
-        HBRUSH trackBrush = CreateSolidBrush(RGB(33, 34, 39));
+        HBRUSH trackBrush = CreateSolidBrush(RGB(37, 38, 42));
         HGDIOBJ tOld = SelectObject(mem, trackBrush);
         HGDIOBJ tPen = SelectObject(mem, GetStockObject(NULL_PEN));
         RoundRect(mem, track.left, track.top, track.right, track.bottom, trackH, trackH);
@@ -115,7 +186,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 fillW = trackW;
             HRGN clip = CreateRoundRectRgn(track.left, track.top, track.right + 1, track.bottom + 1, trackH, trackH);
             SelectClipRgn(mem, clip);
-            HBRUSH fillBrush = CreateSolidBrush(RGB(232, 234, 239));
+            HBRUSH fillBrush = CreateSolidBrush(RGB(224, 226, 232));
             HGDIOBJ fOld = SelectObject(mem, fillBrush);
             HGDIOBJ fPen = SelectObject(mem, GetStockObject(NULL_PEN));
             RoundRect(mem, track.left, track.top, track.left + fillW, track.bottom, trackH, trackH);
@@ -140,7 +211,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         RECT client{};
         GetClientRect(hwnd, &client);
         const int w = client.right - client.left;
-        const bool hover = x >= w - 42 && x <= w - 6 && y >= 4 && y <= 38;
+        const bool hover = x >= w - 40 && x <= w - 4 && y >= 4 && y <= 36;
         if (hover != g_hoverClose)
         {
             g_hoverClose = hover;
@@ -169,7 +240,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const int w = client.right - client.left;
         const int x = static_cast<short>(LOWORD(lp));
         const int y = static_cast<short>(HIWORD(lp));
-        if (x >= w - 42 && y <= 38)
+        if (x >= w - 40 && y <= 36)
         {
             g_cancelled.store(true, std::memory_order_release);
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
@@ -177,7 +248,12 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_CLOSE:
-        DestroyWindow(hwnd);
+        if (!g_closing)
+        {
+            g_closing = true;
+            g_closeTick = GetTickCount64();
+            g_closeStartAlpha = g_currentAlpha < 24 ? 24 : g_currentAlpha;
+        }
         return 0;
     case WM_DESTROY:
         g_hwnd = nullptr;
@@ -200,17 +276,21 @@ void thread_main()
         RegisterClassExW(&wc);
         g_class_registered = true;
     }
-    const int w = 380, h = 104;
-    const int x = GetSystemMetrics(SM_CXSCREEN) - w - 28;
-    const int y = 28;
-    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"OrionSaveProgress", L"",
-                                WS_POPUP, x, y, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    const int w = 340, h = 84;
+    g_targetX = GetSystemMetrics(SM_CXSCREEN) - w - 28;
+    g_targetY = 28;
+    const int startX = g_targetX - kSlideInDistance;
+    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+                                L"OrionSaveProgress", L"", WS_POPUP, startX, g_targetY, w, h, nullptr, nullptr,
+                                GetModuleHandleW(nullptr), nullptr);
     g_hwnd = hwnd;
     if (hwnd)
     {
-        HRGN region = CreateRoundRectRgn(0, 0, w + 1, h + 1, 22, 22);
+        HRGN region = CreateRoundRectRgn(0, 0, w + 1, h + 1, 14, 14);
         if (region)
             SetWindowRgn(hwnd, region, TRUE);
+        g_currentAlpha = 0;
+        SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         UpdateWindow(hwnd);
         SetTimer(hwnd, 1, 16, nullptr);
@@ -239,6 +319,10 @@ void show(bool enabled = true)
     g_showTick = GetTickCount64();
     g_hoverClose = false;
     g_trackingMouse = false;
+    g_closing = false;
+    g_closeTick = 0;
+    g_closeStartAlpha = 0;
+    g_currentAlpha = 0;
     if (!enabled)
         return;
     if (g_ready)

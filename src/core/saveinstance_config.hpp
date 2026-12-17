@@ -28,6 +28,7 @@ struct Config
     std::string outputSubfolder;
 
     // What to save
+    bool skipSaveInstance = false;
     bool decompileScripts = false;
     int decompileLimit = 32;
     std::string decompilerFlags;
@@ -162,6 +163,7 @@ inline void LoadLocked(const std::filesystem::path& path)
         ReadString(j, "customFileName", c.customFileName);
         ReadString(j, "outputSubfolder", c.outputSubfolder);
 
+        ReadBool(j, "skipSaveInstance", c.skipSaveInstance);
         ReadBool(j, "decompileScripts", c.decompileScripts);
         ReadInt(j, "decompileLimit", c.decompileLimit);
         ReadString(j, "decompilerFlags", c.decompilerFlags);
@@ -208,6 +210,7 @@ inline void SaveLocked(const std::filesystem::path& path)
         j["customFileName"] = c.customFileName;
         j["outputSubfolder"] = c.outputSubfolder;
 
+        j["skipSaveInstance"] = c.skipSaveInstance;
         j["decompileScripts"] = c.decompileScripts;
         j["decompileLimit"] = c.decompileLimit;
         j["decompilerFlags"] = c.decompilerFlags;
