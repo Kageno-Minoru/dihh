@@ -3798,9 +3798,9 @@ void module::core::graphics::ui::c_ui::draw()
                 SetCursorScreenPos(ImVec2(rx, cy));
                 if (chip_btn("##log_copy", "Copy", scale))
                 {
-                    const auto& logs = log_mgr.snapshot();
+                    const auto logs = log_mgr.snapshot();
                     std::string out;
-                    for (const auto& l : logs)
+                    for (const auto& l : *logs)
                     {
                         out += l.content;
                         out += '\n';
@@ -3832,9 +3832,9 @@ void module::core::graphics::ui::c_ui::draw()
                     ImFont* mono = GetIO().Fonts->Fonts.Size > 1 ? GetIO().Fonts->Fonts[1] : nullptr;
                     if (mono)
                         PushFont(mono);
-                    const auto& logs = log_mgr.snapshot();
+                    const auto logs = log_mgr.snapshot();
                     const bool has_filter = log_filter[0] != '\0';
-                    for (const auto& l : logs)
+                    for (const auto& l : *logs)
                     {
                         if (!l.visible)
                             continue;

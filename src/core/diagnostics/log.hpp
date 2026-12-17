@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -25,11 +26,13 @@ class LogManager
   public:
     void add_log(const std::string& msg, uint32_t color = 0xFFFFFFFFu);
     void clear_log_info();
-    const std::vector<LogEntry>& snapshot();
+    // Returns an immutable snapshot; callers may keep iterating it while new
+    // log entries arrive from other threads.
+    std::shared_ptr<const std::vector<LogEntry>> snapshot();
 
   private:
     std::vector<LogEntry> entries;
-    std::vector<LogEntry> cached;
+    std::shared_ptr<const std::vector<LogEntry>> cached;
     std::mutex mtx;
     std::atomic<uint64_t> version{0};
     uint64_t cached_version = 0;

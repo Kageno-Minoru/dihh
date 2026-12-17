@@ -17,6 +17,15 @@ namespace CrashHandler
 namespace
 {
 volatile LONG g_handlingCrash = 0;
+volatile LONG g_handlingContinueCrash = 0;
+CRITICAL_SECTION g_vehLock;
+INIT_ONCE g_vehLockOnce = INIT_ONCE_STATIC_INIT;
+
+BOOL CALLBACK InitVehLock(PINIT_ONCE, PVOID, PVOID*)
+{
+    InitializeCriticalSection(&g_vehLock);
+    return TRUE;
+}
 
 bool SafeRead(uintptr_t address, uintptr_t& result)
 {
@@ -175,6 +184,7 @@ LONG WINAPI Handler(EXCEPTION_POINTERS* ep)
 
     if (!ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Orion\\Crashlogs", folder, MAX_PATH))
     {
+        InterlockedExchange(&g_handlingCrash, 0);
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
@@ -190,7 +200,10 @@ LONG WINAPI Handler(EXCEPTION_POINTERS* ep)
     FILE* file = nullptr;
 
     if (_wfopen_s(&file, path, L"w") != 0 || !file)
+    {
+        InterlockedExchange(&g_handlingCrash, 0);
         return EXCEPTION_CONTINUE_SEARCH;
+    }
 
     SYSTEMTIME time{};
     GetLocalTime(&time);
@@ -231,6 +244,7 @@ LONG WINAPI Handler(EXCEPTION_POINTERS* ep)
     }
 
     TerminateProcess(GetCurrentProcess(), 0);
+    InterlockedExchange(&g_handlingCrash, 0);
 
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -251,7 +265,7 @@ LONG WINAPI ContinueHandler(EXCEPTION_POINTERS* ep)
     if (excAddr >= 0xFFFFFFFFFFFF0000ULL)
         return EXCEPTION_CONTINUE_SEARCH;
 
-    if (InterlockedCompareExchange(&g_handlingCrash, 1, 0) != 0)
+    if (InterlockedCompareExchange(&g_handlingContinueCrash, 1, 0) != 0)
         return EXCEPTION_CONTINUE_SEARCH;
 
     wchar_t folder[MAX_PATH]{};
@@ -290,6 +304,7 @@ LONG WINAPI ContinueHandler(EXCEPTION_POINTERS* ep)
         }
     }
 
+    InterlockedExchange(&g_handlingContinueCrash, 0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -313,12 +328,8 @@ LONG WINAPI VehLogger(EXCEPTION_POINTERS* ep)
     if (InterlockedIncrement(&count) > 25)
         return EXCEPTION_CONTINUE_SEARCH;
 
-    static CRITICAL_SECTION vehLock;
-    static volatile LONG vehLockInit = 0;
-    if (InterlockedCompareExchange(&vehLockInit, 1, 0) == 0)
-        InitializeCriticalSection(&vehLock);
-
-    EnterCriticalSection(&vehLock);
+    InitOnceExecuteOnce(&g_vehLockOnce, InitVehLock, nullptr, nullptr);
+    EnterCriticalSection(&g_vehLock);
     static wchar_t folder[MAX_PATH]{};
     static wchar_t path[MAX_PATH]{};
     if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Orion\\Crashlogs", folder, MAX_PATH))
@@ -340,7 +351,7 @@ LONG WINAPI VehLogger(EXCEPTION_POINTERS* ep)
             fclose(file);
         }
     }
-    LeaveCriticalSection(&vehLock);
+    LeaveCriticalSection(&g_vehLock);
 
     return EXCEPTION_CONTINUE_SEARCH;
 }
