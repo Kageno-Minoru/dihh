@@ -1,17 +1,14 @@
 #include "client/env/libs/emu/emu.hpp"
-#include "client/env/libs/raknet/raknet.hpp"
 #include "core/autoexec/autoexec.hpp"
 #include "core/communication/communication.hpp"
 #include "core/diagnostics/crash_handler.hpp"
 #include "core/diagnostics/log.hpp"
 #include "core/emulator/emu_api.hpp"
 #include "core/emulator/emu_bridge.hpp"
-#include "core/features/feature_gates.hpp"
 #include "core/globals.hpp"
 #include "core/instances/instance_manager.hpp"
 #include "core/module_info.hpp"
 #include "core/roblox/offsets/client.hpp"
-#include "core/scheduler/scheduler.hpp"
 #include "core/updater/updater.hpp"
 #include "handler/tp_handler.hpp"
 #include "renderer/graphics.hpp"
@@ -19,11 +16,31 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <filesystem>
 #include <thread>
 
+namespace
+{
+enum class LuauPatchResult : int
+{
+    Applied = 0,
+    AlreadyApplied,
+    ModuleMissing,
+    UnexpectedOpcode,
+    PatchFailed,
+};
+
+std::atomic<HMODULE> g_module{nullptr};
+std::atomic<bool> g_mainStarted{false};
+std::atomic<LuauPatchResult> g_luauPatchResult{LuauPatchResult::ModuleMissing};
+} // namespace
+
 bool patch(void* address, const void* bytes, size_t length)
 {
+    if (!address || !bytes || length == 0)
+        return false;
+
     DWORD old = 0;
 
     // PAGE_EXECUTE_WRITECOPY (not plain PAGE_WRITECOPY) so the page stays
@@ -33,49 +50,59 @@ bool patch(void* address, const void* bytes, size_t length)
         return false;
 
     memcpy(address, bytes, length);
+    FlushInstructionCache(GetCurrentProcess(), address, length);
 
     DWORD restored = 0;
     if (!VirtualProtect(address, length, old, &restored))
         return false;
-    FlushInstructionCache(GetCurrentProcess(), address, length);
-
     return true;
 }
 
-void LuauLoadDtc()
+LuauPatchResult LuauLoadDtc()
 {
-    HMODULE rbx = GetModuleHandleA("RobloxPlayerBeta.exe");
-    if (!rbx)
-        return;
-    const uint8_t hi[] = {0xeb}; // jmp
-    patch(reinterpret_cast<unsigned char*>(rbx) + ClientOffsets::Security::LuauLoadDtcPatch, hi, sizeof(hi));
-}
+    HMODULE exe = GetModuleHandleA("RobloxPlayerBeta.exe");
+    if (!exe)
+        return LuauPatchResult::ModuleMissing;
 
-void raknetwatcher()
-{
-    while (true)
-    {
-        uintptr_t RakNet = 0;
-        while (!(RakNet = task_scheduler::GetJobByTypeName("Net Peer Send")))
-        {
-            Sleep(250);
-        }
+    auto* target = reinterpret_cast<unsigned char*>(exe) + ClientOffsets::Security::LuauLoadDtcPatch;
+    const uint8_t original = *target;
+    if (original == 0xEB)
+        return LuauPatchResult::AlreadyApplied;
+    // The one-byte patch turns a short conditional jump (0x70..0x7F) into a
+    // short unconditional jump and reuses the existing displacement byte.
+    if (original < 0x70 || original > 0x7F)
+        return LuauPatchResult::UnexpectedOpcode;
 
-        if (FeatureGates::RaknetEnabled())
-            Raknet::InitializeHook(RakNet);
-
-        while (task_scheduler::GetJobByTypeName("Net Peer Send") != 0)
-        {
-        }
-
-        Raknet::ResetHook();
-    }
+    const uint8_t hi[] = {0xEB}; // jmp
+    if (!patch(target, hi, sizeof(hi)))
+        return LuauPatchResult::PatchFailed;
+    return LuauPatchResult::Applied;
 }
 
 void MainThread(HMODULE hModule)
 {
     LogFile::Init();
     LOGF("Module", "Execution diagnostics build started; pid=%lu", GetCurrentProcessId());
+
+    switch (g_luauPatchResult.load(std::memory_order_acquire))
+    {
+    case LuauPatchResult::Applied:
+        LOGF("Module", "LuauLoadDtc patch applied");
+        break;
+    case LuauPatchResult::AlreadyApplied:
+        LOGF("Module", "LuauLoadDtc patch already present");
+        break;
+    case LuauPatchResult::ModuleMissing:
+        LOG_ERROR("Module", "LuauLoadDtc skipped: RobloxPlayerBeta.exe is not loaded");
+        break;
+    case LuauPatchResult::UnexpectedOpcode:
+        LOG_ERROR("Module", "LuauLoadDtc skipped: unexpected opcode at target");
+        break;
+    case LuauPatchResult::PatchFailed:
+        LOG_ERROR("Module", "LuauLoadDtc failed: could not change page protection or write patch");
+        break;
+    }
+
     Updater::StartBackgroundCheck();
     // Workspace lives next to Module.dll (saved games, scripts and settings).
     // Fall back to %APPDATA%\Orion\workspace if the module path is unknown.
@@ -110,28 +137,30 @@ void MainThread(HMODULE hModule)
     TpHandler::Initialize();
 
     module::core::graphics::graphics->initialize();
-
-    // Disabled at startup to test whether RakPeer vtable hook / busy-wait triggers Error 268.
-    // std::thread(raknetwatcher).detach();
 }
 
 // Called by the emulator (see orion::emu_api::ATTACH_EXPORT) on its loader
-// thread right after LoadLibraryW. Runs before DllMain spawns the module thread,
-// so the table is in place before the first environment build.
+// thread right after LoadLibraryW. Attach stores the table, then the module
+// thread starts, so the table is in place before the first environment build.
 extern "C" __declspec(dllexport) void orion_emu_attach(const orion::emu_api::Api* api)
 {
     EmuBridge::Attach(api);
+
+    HMODULE module = g_module.load(std::memory_order_acquire);
+    if (!module)
+        return;
+    if (!g_mainStarted.exchange(true, std::memory_order_acq_rel))
+        std::thread(MainThread, module).detach();
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
 {
     if (ul_reason_for_call == DLL_PROCESS_ATTACH)
     {
-        LuauLoadDtc();
+        g_module.store(hModule, std::memory_order_release);
+        g_luauPatchResult.store(LuauLoadDtc(), std::memory_order_release);
 
         DisableThreadLibraryCalls(hModule);
-
-        std::thread(MainThread, hModule).detach();
 
 #ifdef _DEBUG
         CrashHandler::Initialize();

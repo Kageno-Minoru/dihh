@@ -203,6 +203,11 @@ int l_seed(lua_State* L)
 
     if (lua_gettop(L) == 0 || lua_isnil(L, 1))
     {
+        if (!api->seed)
+        {
+            luaL_error(L, "emu.seed: emulator has no seed getter");
+            return 0;
+        }
         lua_pushnumber(L, static_cast<double>(api->seed()));
         return 1;
     }
@@ -266,6 +271,7 @@ int l_status(lua_State* L)
     }
     char buf[K_STATUS_MAX]{};
     const int n = api->status(buf, static_cast<uint32_t>(sizeof(buf)));
+    buf[sizeof(buf) - 1] = '\0';
     lua_pushstring(L, n > 0 ? buf : "");
     return 1;
 }
