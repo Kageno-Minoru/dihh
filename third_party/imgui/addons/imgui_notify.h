@@ -114,6 +114,7 @@ public:
 	};
 
 	NOTIFY_INLINE auto get_type() -> const ImGuiToastType& { return this->type; };
+	NOTIFY_INLINE auto get_dismiss_time() const -> int { return this->dismiss_time; };
 
 	NOTIFY_INLINE auto get_color() -> const ImVec4
 	{
@@ -212,6 +213,17 @@ public:
 namespace ImGui
 {
 	NOTIFY_INLINE std::vector<ImGuiToast> notifications;
+	NOTIFY_INLINE std::vector<ImDrawList*> notification_draw_lists;
+
+	NOTIFY_INLINE bool IsNotificationDrawList(ImDrawList* list)
+	{
+		for (ImDrawList* candidate : notification_draw_lists)
+		{
+			if (candidate == list)
+				return true;
+		}
+		return false;
+	}
 
 	/// <summary>
 	/// Insert a new toast in the list
@@ -230,112 +242,160 @@ namespace ImGui
 		notifications.erase(notifications.begin() + index);
 	}
 
+	NOTIFY_INLINE ImU32 ToastAlpha(ImU32 color, float alpha)
+	{
+		if (alpha < 0.f)
+			alpha = 0.f;
+		if (alpha > 1.f)
+			alpha = 1.f;
+		const ImU32 a = static_cast<ImU32>(((color >> IM_COL32_A_SHIFT) & 0xFF) * alpha + 0.5f);
+		return (color & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
+	}
+
 	/// <summary>
 	/// Render toasts, call at the end of your rendering!
+	/// Draws Orion-themed dark monochrome cards directly on the foreground
+	/// draw list so they do not inherit the default ImGui window theme.
 	/// </summary>
 	NOTIFY_INLINE void RenderNotifications()
 	{
-		const auto vp_size = GetMainViewport()->Size;
+		const ImVec2 vp_size = GetMainViewport()->Size;
+		notification_draw_lists.clear();
+		if (notifications.empty())
+			return;
 
-		float height = 0.f;
+		ImDrawList* dl = GetForegroundDrawList();
+		notification_draw_lists.push_back(dl);
 
-		for (auto i = 0; i < notifications.size(); i++)
+		ImFont* font = GetFont();
+		const float base = GetFontSize();
+		if (!font || base <= 0.f)
+			return;
+
+		const float title_sz = base * 0.80f;
+		const float content_sz = base * 0.93f;
+		const float card_w = base * 19.5f;
+		const float pad_x = base * 0.95f;
+		const float pad_top = base * 0.76f;
+		const float pad_bottom = base * 0.78f;
+		const float dot_r = base * 0.20f;
+		const float dot_gap = base * 0.52f;
+		const float text_x_off = pad_x + dot_r * 2.0f + dot_gap;
+		const float inner_w = card_w - text_x_off - pad_x;
+		const float row_h = title_sz * 1.25f;
+		const float content_gap = base * 0.30f;
+		const float progress_gap = base * 0.48f;
+		const float progress_h = base * 0.17f;
+		const float round = base * 0.70f;
+		const float margin_right = base * 1.25f;
+		const float margin_top = base * 1.05f;
+		const float card_gap = base * 0.55f;
+
+		float cursor_y = margin_top;
+		for (size_t i = 0; i < notifications.size();)
 		{
-			auto* current_toast = &notifications[i];
-
-			// Remove toast if expired
+			ImGuiToast* current_toast = &notifications[i];
 			if (current_toast->get_phase() == ImGuiToastPhase_Expired)
 			{
-				RemoveNotification(i);
+				RemoveNotification(static_cast<int>(i));
 				continue;
 			}
 
-			// Get icon, title and other data
-			const auto icon = current_toast->get_icon();
-			const auto title = current_toast->get_title();
-			const auto content = current_toast->get_content();
-			const auto default_title = current_toast->get_default_title();
-			const auto opacity = current_toast->get_fade_percent(); // Get opacity based of the current phase
+			const char* title = current_toast->get_title();
+			if (!title || !title[0])
+				title = current_toast->get_default_title();
+			const char* content = current_toast->get_content();
+			const float opacity = current_toast->get_fade_percent();
+			const bool has_content = content && content[0];
+			const ImVec2 content_size =
+				has_content ? font->CalcTextSizeA(content_sz, FLT_MAX, inner_w, content, nullptr) : ImVec2(0.0f, 0.0f);
+			const float card_h = pad_top + row_h + (has_content ? content_gap + content_size.y : 0.0f) + progress_gap +
+								 progress_h + pad_bottom;
 
-			// Window rendering
-			auto text_color = current_toast->get_color();
-			text_color.w = opacity;
-
-			// Generate new unique name for this toast
-			char window_name[50]{};
-			snprintf(window_name, sizeof(window_name), "##TOAST%d", i);
-
-			SetNextWindowBgAlpha(opacity);
-			SetNextWindowPos(ImVec2(vp_size.x - NOTIFY_PADDING_X, vp_size.y - (NOTIFY_PADDING_Y + height)), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-			Begin(window_name, NULL, NOTIFY_TOAST_FLAGS);
-
-			// Here we render the toast content
+			float card_x = vp_size.x - margin_right - card_w;
+			if (card_x < base * 0.5f)
+				card_x = base * 0.5f;
+			// Smooth slide-in from the left (ease-out cubic) alongside the fade.
 			{
-				PushTextWrapPos(vp_size.x / 3.f); // We want to support multi-line text, this will wrap the text after 1/3 of the screen width
+				const uint64_t slide_elapsed = current_toast->get_elapsed_time();
+				float t = slide_elapsed >= 200 ? 1.0f : static_cast<float>(slide_elapsed) / 200.0f;
+				const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+				card_x -= base * 1.15f * (1.0f - ease);
+			}
+			const float card_y = cursor_y;
+			const ImVec2 pmin(card_x, card_y);
+			const ImVec2 pmax(card_x + card_w, card_y + card_h);
 
-				bool was_title_rendered = false;
+			dl->AddRectFilled(ImVec2(pmin.x, pmin.y + base * 0.16f), ImVec2(pmax.x, pmax.y + base * 0.16f),
+							  ToastAlpha(IM_COL32(0, 0, 0, 110), opacity), round);
+			dl->AddRectFilled(pmin, pmax, ToastAlpha(IM_COL32(17, 17, 20, 248), opacity), round);
+			dl->AddRect(pmin, pmax, ToastAlpha(IM_COL32(56, 56, 62, 255), opacity), round, 0, 1.0f);
 
-				// If an icon is set
-				if (!NOTIFY_NULL_OR_EMPTY(icon))
-				{
-					float icon_size = ImGui::GetFontSize() * 1.0f;
-					ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 2.0f);
-
-					// Render icon with color
-					ImGui::TextColored(text_color, "%s", icon);
-
-					// Add spacing after icon
-					ImGui::SameLine(0.0f, 4.0f);
-
-					was_title_rendered = true;
-				}
-
-				// If a title is set
-				if (!NOTIFY_NULL_OR_EMPTY(title))
-				{
-					// If a title and an icon is set, we want to render on same line
-					if (!NOTIFY_NULL_OR_EMPTY(icon))
-						SameLine();
-
-					Text("%s", title); // Render title text
-					was_title_rendered = true;
-				}
-				else if (!NOTIFY_NULL_OR_EMPTY(default_title))
-				{
-					if (!NOTIFY_NULL_OR_EMPTY(icon))
-						SameLine();
-
-					Text("%s", default_title); // Render default title text (ImGuiToastType_Success -> "Success", etc...)
-					was_title_rendered = true;
-				}
-
-				// In case ANYTHING was rendered in the top, we want to add a small padding so the text (or icon) looks centered vertically
-				if (was_title_rendered && !NOTIFY_NULL_OR_EMPTY(content))
-				{
-					SetCursorPosY(GetCursorPosY() + 5.f);
-				}
-
-				// If a content is set
-				if (!NOTIFY_NULL_OR_EMPTY(content))
-				{
-					if (was_title_rendered)
-					{
-#ifdef NOTIFY_USE_SEPARATOR
-						Separator();
-#endif
-					}
-
-					Text("%s", content); // Render content text
-				}
-
-				PopTextWrapPos();
+			ImU32 dot_color = IM_COL32(224, 226, 232, 255);
+			switch (current_toast->get_type())
+			{
+			case ImGuiToastType_Success:
+				dot_color = IM_COL32(86, 196, 124, 255);
+				break;
+			case ImGuiToastType_Warning:
+				dot_color = IM_COL32(240, 190, 110, 255);
+				break;
+			case ImGuiToastType_Error:
+				dot_color = IM_COL32(236, 112, 104, 255);
+				break;
+			case ImGuiToastType_Info:
+			default:
+				break;
 			}
 
-			// Save height for next toasts
-			height += GetWindowHeight() + NOTIFY_PADDING_MESSAGE_Y;
+			const ImVec2 dot_pos(card_x + pad_x + dot_r, card_y + pad_top + row_h * 0.5f);
+			dl->AddCircleFilled(dot_pos, dot_r * 1.7f, ToastAlpha(dot_color, opacity * 0.16f), 20);
+			dl->AddCircleFilled(dot_pos, dot_r, ToastAlpha(dot_color, opacity), 20);
 
-			// End
-			End();
+			if (title && title[0])
+			{
+				dl->AddText(font, title_sz, ImVec2(card_x + text_x_off, card_y + pad_top + (row_h - title_sz) * 0.5f),
+							ToastAlpha(IM_COL32(154, 158, 168, 255), opacity), title);
+			}
+			if (has_content)
+			{
+				dl->AddText(font, content_sz, ImVec2(card_x + text_x_off, card_y + pad_top + row_h + content_gap),
+							ToastAlpha(IM_COL32(240, 241, 244, 255), opacity), content, nullptr, inner_w);
+			}
+
+			const float track_x0 = card_x + pad_x;
+			const float track_x1 = card_x + card_w - pad_x;
+			const float track_w = track_x1 - track_x0;
+			const float track_y = card_y + card_h - pad_bottom - progress_h;
+			dl->AddRectFilled(ImVec2(track_x0, track_y), ImVec2(track_x1, track_y + progress_h),
+							  ToastAlpha(IM_COL32(255, 255, 255, 22), opacity), progress_h * 0.5f);
+
+			const uint64_t elapsed = current_toast->get_elapsed_time();
+			const uint64_t life = static_cast<uint64_t>(NOTIFY_FADE_IN_OUT_TIME) +
+								  static_cast<uint64_t>(current_toast->get_dismiss_time()) +
+								  static_cast<uint64_t>(NOTIFY_FADE_IN_OUT_TIME);
+			float frac = 1.0f;
+			if (life > 0)
+			{
+				frac = 1.0f - static_cast<float>(elapsed) / static_cast<float>(life);
+				if (frac < 0.f)
+					frac = 0.f;
+				if (frac > 1.f)
+					frac = 1.f;
+			}
+			if (frac > 0.f && track_w > 0.f)
+			{
+				float draw_w = track_w * frac;
+				if (draw_w < progress_h)
+					draw_w = progress_h;
+				if (draw_w > track_w)
+					draw_w = track_w;
+				dl->AddRectFilled(ImVec2(track_x0, track_y), ImVec2(track_x0 + draw_w, track_y + progress_h),
+								  ToastAlpha(dot_color, opacity * 0.78f), progress_h * 0.5f);
+			}
+
+			cursor_y += card_h + card_gap;
+			++i;
 		}
 	}
 }

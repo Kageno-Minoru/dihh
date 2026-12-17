@@ -363,15 +363,21 @@ static bool SafeReadPtr(uintptr_t addr, uintptr_t& out)
     return true;
 }
 
-static bool IsHiddenGuiOrDescendant(lua_State* L, int idx)
+static uintptr_t InstancePtrFromValue(lua_State* L, int idx)
 {
-    const uintptr_t hidden = Shared::HiddenGuiPtr.load(std::memory_order_acquire);
-    if (!hidden || lua_type(L, idx) != LUA_TUSERDATA)
-        return false;
+    if (!L || lua_type(L, idx) != LUA_TUSERDATA)
+        return 0;
     const void* ud = lua_touserdata(L, idx);
     if (!ud)
+        return 0;
+    return *static_cast<const uintptr_t*>(ud);
+}
+
+static bool IsHiddenGuiOrDescendantPtr(uintptr_t instance, uintptr_t hidden)
+{
+    if (!instance || !hidden)
         return false;
-    uintptr_t cur = *static_cast<const uintptr_t*>(ud);
+    uintptr_t cur = instance;
     for (int depth = 0; cur && depth < 64; ++depth)
     {
         if (cur == hidden)
@@ -382,6 +388,14 @@ static bool IsHiddenGuiOrDescendant(lua_State* L, int idx)
         cur = parent;
     }
     return false;
+}
+
+static bool IsHiddenGuiOrDescendant(lua_State* L, int idx)
+{
+    const uintptr_t hidden = Shared::HiddenGuiPtr.load(std::memory_order_acquire);
+    if (!hidden)
+        return false;
+    return IsHiddenGuiOrDescendantPtr(InstancePtrFromValue(L, idx), hidden);
 }
 
 static lua_CFunction g_origPreloadAsync = nullptr;
@@ -446,35 +460,10 @@ struct ScopedMaxCapabilities
     }
 };
 
-static bool IsSameOrDescendantLua(lua_State* W, int itemIdx, int targetIdx)
-{
-    const int absItem = lua_absindex(W, itemIdx);
-    const int absTarget = lua_absindex(W, targetIdx);
-    if (lua_rawequal(W, absItem, absTarget))
-        return true;
-
-    lua_pushcfunction(
-        W,
-        [](lua_State* L1) -> int
-        {
-            lua_getfield(L1, 1, ("IsDescendantOf"));
-            lua_pushvalue(L1, 1);
-            lua_pushvalue(L1, 2);
-            lua_call(L1, 2, 1);
-            return 1;
-        },
-        ("isDesc"));
-    lua_pushvalue(W, absItem);
-    lua_pushvalue(W, absTarget);
-    const bool res = (lua_pcall(W, 2, 1, 0) == LUA_OK && lua_toboolean(W, -1) != 0);
-    lua_pop(W, 1);
-    return res;
-}
-
-static void ExpandInstanceExcludingHiddenLua(lua_State* W, int instIdx, int hiddenIdx, int outTblIdx, int& outPos)
+static void ExpandInstanceExcludingHiddenLua(lua_State* W, int instIdx, uintptr_t hidden, int outTblIdx,
+                                             int& outPos)
 {
     const int absInst = lua_absindex(W, instIdx);
-    const int absHidden = lua_absindex(W, hiddenIdx);
     const int absOut = lua_absindex(W, outTblIdx);
 
     lua_pushcfunction(
@@ -499,13 +488,14 @@ static void ExpandInstanceExcludingHiddenLua(lua_State* W, int instIdx, int hidd
     for (int i = 1; i <= n; ++i)
     {
         lua_rawgeti(W, childrenIdx, i);
-        if (IsSameOrDescendantLua(W, -1, absHidden))
+        const uintptr_t childPtr = InstancePtrFromValue(W, -1);
+        if (lua_isuserdata(W, -1) && IsHiddenGuiOrDescendantPtr(childPtr, hidden))
         {
             lua_pop(W, 1);
         }
-        else if (IsSameOrDescendantLua(W, absHidden, -1))
+        else if (lua_isuserdata(W, -1) && childPtr && IsHiddenGuiOrDescendantPtr(hidden, childPtr))
         {
-            ExpandInstanceExcludingHiddenLua(W, -1, absHidden, absOut, outPos);
+            ExpandInstanceExcludingHiddenLua(W, -1, hidden, absOut, outPos);
             lua_pop(W, 1);
         }
         else
@@ -522,8 +512,8 @@ static void FilterPreloadAsyncList(lua_State* L, int listIdx)
     if (!lua_istable(L, absList))
         return;
 
-    const int hiddenRef = Shared::HiddenGuiRef.load(std::memory_order_acquire);
-    if (hiddenRef == LUA_NOREF)
+    const uintptr_t hidden = Shared::HiddenGuiPtr.load(std::memory_order_acquire);
+    if (!hidden)
         return;
 
     const int n = static_cast<int>(lua_objlen(L, absList));
@@ -550,60 +540,57 @@ static void FilterPreloadAsyncList(lua_State* L, int listIdx)
     lua_State* W = lua_newthread(E);
     {
         ScopedMaxCapabilities capGuard(W);
-        lua_getref(W, hiddenRef);
-        if (lua_isuserdata(W, -1))
-        {
-            const int hiddenIdx = lua_gettop(W);
-            lua_pushvalue(L, absList);
-            lua_xmove(L, W, 1);
-            const int wListIdx = lua_gettop(W);
+        lua_pushvalue(L, absList);
+        lua_xmove(L, W, 1);
+        const int wListIdx = lua_gettop(W);
 
-            bool needsRewrite = false;
+        bool needsRewrite = false;
+        for (int i = 1; i <= n; ++i)
+        {
+            lua_rawgeti(W, wListIdx, i);
+            if (lua_isuserdata(W, -1))
+            {
+                const uintptr_t ptr = InstancePtrFromValue(W, -1);
+                if (IsHiddenGuiOrDescendantPtr(ptr, hidden) || IsHiddenGuiOrDescendantPtr(hidden, ptr))
+                    needsRewrite = true;
+            }
+            lua_pop(W, 1);
+            if (needsRewrite)
+                break;
+        }
+
+        if (needsRewrite)
+        {
+            lua_createtable(W, n, 0);
+            const int outIdx = lua_gettop(W);
+            int outPos = 0;
             for (int i = 1; i <= n; ++i)
             {
                 lua_rawgeti(W, wListIdx, i);
-                if (lua_isuserdata(W, -1) &&
-                    (IsSameOrDescendantLua(W, -1, hiddenIdx) || IsSameOrDescendantLua(W, hiddenIdx, -1)))
+                if (lua_isuserdata(W, -1))
                 {
-                    needsRewrite = true;
-                }
-                lua_pop(W, 1);
-                if (needsRewrite)
-                    break;
-            }
-
-            if (needsRewrite)
-            {
-                lua_createtable(W, n, 0);
-                const int outIdx = lua_gettop(W);
-                int outPos = 0;
-                for (int i = 1; i <= n; ++i)
-                {
-                    lua_rawgeti(W, wListIdx, i);
-                    if (lua_isuserdata(W, -1))
+                    const uintptr_t ptr = InstancePtrFromValue(W, -1);
+                    if (IsHiddenGuiOrDescendantPtr(ptr, hidden))
                     {
-                        if (IsSameOrDescendantLua(W, -1, hiddenIdx))
-                        {
-                            lua_pop(W, 1);
-                        }
-                        else if (IsSameOrDescendantLua(W, hiddenIdx, -1))
-                        {
-                            ExpandInstanceExcludingHiddenLua(W, -1, hiddenIdx, outIdx, outPos);
-                            lua_pop(W, 1);
-                        }
-                        else
-                        {
-                            lua_rawseti(W, outIdx, ++outPos);
-                        }
+                        lua_pop(W, 1);
+                    }
+                    else if (ptr && IsHiddenGuiOrDescendantPtr(hidden, ptr))
+                    {
+                        ExpandInstanceExcludingHiddenLua(W, -1, hidden, outIdx, outPos);
+                        lua_pop(W, 1);
                     }
                     else
                     {
                         lua_rawseti(W, outIdx, ++outPos);
                     }
                 }
-                lua_xmove(W, L, 1);
-                lua_replace(L, absList);
+                else
+                {
+                    lua_rawseti(W, outIdx, ++outPos);
+                }
             }
+            lua_xmove(W, L, 1);
+            lua_replace(L, absList);
         }
         lua_settop(W, 0);
     }
@@ -628,12 +615,14 @@ static void EnsurePreloadAsyncHooked(Closure* cl)
     if (!cl || !cl->isC || cl->c.f == PreloadAsync_Hook)
         return;
     if (g_origPreloadAsync == nullptr)
-    {
         g_origPreloadAsync = cl->c.f;
+    // C method closures can have multiple wrapper objects across Lua states;
+    // hook every copy that still points at the original implementation.
+    if (cl->c.f == g_origPreloadAsync)
+    {
         g_hookedPreloadAsyncClosure = cl;
-    }
-    if (cl == g_hookedPreloadAsyncClosure)
         cl->c.f = PreloadAsync_Hook;
+    }
 }
 
 int index_hook(lua_State* L)

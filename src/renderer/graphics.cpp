@@ -671,6 +671,10 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
         for (int list_index = 0; list_index < draw_data->CmdListsCount; ++list_index)
         {
             ImDrawList* list = draw_data->CmdLists[list_index];
+            // Notifications stay visible even while the main UI panel is
+            // hidden/faded out.
+            if (ImGui::IsNotificationDrawList(list))
+                continue;
             for (int v = 0; v < list->VtxBuffer.Size; ++v)
             {
                 ImDrawVert& vertex = list->VtxBuffer[v];

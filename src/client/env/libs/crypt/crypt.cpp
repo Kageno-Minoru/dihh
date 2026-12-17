@@ -1178,11 +1178,10 @@ std::size_t calculateProtoBytesSize(const Proto* proto)
     return size;
 }
 
-std::vector<unsigned char> getProtoBytes(const Proto* proto)
+void appendProtoBytes(const Proto* proto, std::vector<unsigned char>& protoBytes)
 {
-    std::vector<unsigned char> protoBytes{};
-    auto protoBytesSize = calculateProtoBytesSize(proto);
-    protoBytes.reserve(protoBytesSize);
+    if (!proto)
+        return;
     protoBytes.push_back(proto->is_vararg);
     protoBytes.push_back(proto->numparams);
 
@@ -1251,8 +1250,7 @@ std::vector<unsigned char> getProtoBytes(const Proto* proto)
                 break;
             }
 
-            std::vector<unsigned char> functionBytes = getProtoBytes(constantFunction->l.p);
-            protoBytes.insert(protoBytes.end(), functionBytes.data(), functionBytes.data() + functionBytes.size());
+            appendProtoBytes(constantFunction->l.p, protoBytes);
             break;
         }
         default:
@@ -1261,14 +1259,21 @@ std::vector<unsigned char> getProtoBytes(const Proto* proto)
     }
 
     for (auto i = 0; i < proto->sizep; i++)
-    {
-        std::vector<unsigned char> currentProtoBytes = getProtoBytes(proto->p[i]);
-        protoBytes.insert(protoBytes.end(), currentProtoBytes.data(),
-                          currentProtoBytes.data() + currentProtoBytes.size());
-    }
+        appendProtoBytes(proto->p[i], protoBytes);
 
-    protoBytes.insert(protoBytes.end(), reinterpret_cast<const unsigned char*>(proto->code),
-                      reinterpret_cast<const unsigned char*>(proto->code) + proto->sizecode * sizeof(Instruction));
+    if (proto->code && proto->sizecode > 0)
+    {
+        protoBytes.insert(protoBytes.end(), reinterpret_cast<const unsigned char*>(proto->code),
+                          reinterpret_cast<const unsigned char*>(proto->code) + proto->sizecode * sizeof(Instruction));
+    }
+}
+
+std::vector<unsigned char> getProtoBytes(const Proto* proto)
+{
+    std::vector<unsigned char> protoBytes{};
+    auto protoBytesSize = calculateProtoBytesSize(proto);
+    protoBytes.reserve(protoBytesSize);
+    appendProtoBytes(proto, protoBytes);
     return protoBytes;
 }
 
