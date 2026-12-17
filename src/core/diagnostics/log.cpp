@@ -18,6 +18,14 @@ constexpr uint32_t RgbaU32(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 
 constexpr DWORD kMaxLogBytes = 5u * 1024u * 1024u;
 
+int ClampFormattedLength(int formatted, size_t bufferSize)
+{
+    if (formatted <= 0 || bufferSize == 0)
+        return 0;
+    const int maxLength = static_cast<int>(bufferSize - 1);
+    return formatted > maxLength ? maxLength : formatted;
+}
+
 struct LogFileState
 {
     CRITICAL_SECTION lock;
@@ -137,13 +145,13 @@ void LogManager::clear_log_info()
     version.fetch_add(1, std::memory_order_relaxed);
 }
 
-const std::vector<LogEntry>& LogManager::snapshot()
+std::shared_ptr<const std::vector<LogEntry>> LogManager::snapshot()
 {
+    std::lock_guard<std::mutex> lk(mtx);
     const uint64_t current = version.load(std::memory_order_relaxed);
-    if (current != cached_version)
+    if (!cached || current != cached_version)
     {
-        std::lock_guard<std::mutex> lk(mtx);
-        cached = entries;
+        cached = std::make_shared<const std::vector<LogEntry>>(entries);
         cached_version = current;
     }
     return cached;
@@ -220,9 +228,6 @@ void Write(const char* text, int length)
         return;
 
     LogFileState& state = GetState();
-    if (state.handle == INVALID_HANDLE_VALUE)
-        return;
-
     EnterCriticalSection(&state.lock);
     RotateIfNeededLocked(state);
     if (state.handle != INVALID_HANDLE_VALUE)
@@ -237,7 +242,9 @@ void Write(const char* text, int length)
             if (bannerLen > 0)
             {
                 DWORD bannerWrittenBytes = 0;
-                WriteFile(state.handle, banner, static_cast<DWORD>(bannerLen), &bannerWrittenBytes, nullptr);
+                WriteFile(state.handle, banner,
+                          static_cast<DWORD>(ClampFormattedLength(bannerLen, sizeof(banner))), &bannerWrittenBytes,
+                          nullptr);
             }
             state.bannerWritten = true;
         }
@@ -264,9 +271,14 @@ void Init()
         return;
 
     LogFileState& state = GetState();
+    EnterCriticalSection(&state.lock);
     if (state.initialized)
+    {
+        LeaveCriticalSection(&state.lock);
         return;
+    }
     state.initialized = true;
+    LeaveCriticalSection(&state.lock);
     // The session banner is written by the first Write while the gate is open.
 }
 
@@ -285,7 +297,7 @@ void Call(const char* name)
     char line[576]{};
     const int length =
         snprintf(line, sizeof(line), "[%s] [TID:%04lu] [TRACE] CALL %s\n", ts, GetCurrentThreadId(), name);
-    Write(line, length);
+    Write(line, ClampFormattedLength(length, sizeof(line)));
 }
 
 void Message(const char* source, const char* text)
@@ -298,7 +310,7 @@ void Message(const char* source, const char* text)
     char line[2400]{};
     const int length = snprintf(line, sizeof(line), "[%s] [TID:%04lu] [%s] %s\n", ts, GetCurrentThreadId(),
                                 source ? source : "log", text);
-    Write(line, length);
+    Write(line, ClampFormattedLength(length, sizeof(line)));
 }
 } // namespace LogFile
 
@@ -320,7 +332,8 @@ void Log_Level(LogLevel level, const char* source, const char* fmt, ...)
     const char* src = source ? source : "log";
 
     char full[2400]{};
-    const int len = snprintf(full, sizeof(full), "[%s] [TID:%04lu] [%s] [%s] %s\n", ts, tid, lvl, src, msg);
+    const int formatted = snprintf(full, sizeof(full), "[%s] [TID:%04lu] [%s] [%s] %s\n", ts, tid, lvl, src, msg);
+    const int len = ClampFormattedLength(formatted, sizeof(full));
 
     if (IsDebuggerPresent())
         OutputDebugStringA(full);
