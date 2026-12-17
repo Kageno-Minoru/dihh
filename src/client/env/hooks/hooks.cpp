@@ -6,7 +6,7 @@
 #include "client/env/libs/oth/oth.hpp"
 #include "client/env/libs/reflection/reflection.hpp"
 #include "core/globals.hpp"
-
+#include "client/env/libs/signals/signals.hpp"
 #include <lapi.h>
 #include <ldebug.h>
 #include <lgc.h>
@@ -24,7 +24,7 @@ lua_CFunction original_namecall = nullptr;
 static const char g_NativeInstanceIndexKey = 0;
 
 static const std::unordered_set<std::string_view> blocked_funcs = {
-    "Load",
+ //   "Load", dude, it isnt malicious 
     "OpenScreenshotsFolder",
     "OpenVideosFolder",
     "AddCoreScriptLocal",
@@ -163,17 +163,17 @@ static const std::unordered_set<std::string_view> blocked_funcs = {
     "SetPurchasePromptIsShown",
     "DumpToFileAsync",
     "Run",
-    "OpenInBrowser_DONOTUSE",
-    "TryInstallPlugin",
-    "PromptImportFile",
-    "PromptImportFiles",
-    "UninstallPlugin",
+    //"OpenInBrowser_DONOTUSE", doesnt exit
+//    "TryInstallPlugin", this aint no studio
+   // "PromptImportFile", doesnt exist
+ //   "PromptImportFiles", doesnt exist
+   // "UninstallPlugin", x2
 };
 
 static const std::unordered_set<std::string_view> blocked_services = {
     "BrowserService",      "ScriptContext",  "ScriptProfilerService", "MicroProfilerService", "TestService",
     "StudioService",       "AccountService", "MessageBusService",     "OpenCloudService",     "HttpRbxApiService",
-    "AvatarEditorService", "CaptureService", "LinkingService",
+    "AvatarEditorService", "CaptureService", "LinkingService", // wheres PaymentsProtocol
 };
 
 static inline std::string_view sanitize_key_view(const char* str, size_t len, std::string& scratch)
@@ -219,13 +219,8 @@ static bool is_executor_state(lua_State* L)
 
     if (Shared::ExploitThread && L == Shared::ExploitThread)
         return true;
-
-    // Parallel Actor game scripts live in a separate VM; skip main-VM closure set lookups.
     if (Shared::RobloxState && L->global != Shared::RobloxState->global)
         return false;
-
-    // A destroyed game LocalScript also has data->Script.expired() == true;
-    // identify executor threads by capabilities or executor-tagged callstack frames.
     if (L->ci && L->base_ci)
     {
         std::shared_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex, std::defer_lock);
@@ -251,8 +246,6 @@ static bool is_executor_state(lua_State* L)
 
     return false;
 }
-
-#include "client/env/libs/signals/signals.hpp"
 
 static int BindToRenderStep_Wrapper(lua_State* L)
 {
@@ -727,10 +720,6 @@ int newindex_hook(lua_State* L)
     const char* str = lua_tolstring(L, 2, &len);
     std::string scratch;
     std::string_view key = str ? sanitize_key_view(str, len, scratch) : std::string_view{};
-
-    // Record callback-property assignments (e.g. game.OnClose = func) so
-    // getcallbackvalue can return them for instances whose native callback
-    // chain is not readable (DataModel in particular).
     if (lua_isfunction(L, 3))
         Reflection::TrackCallbackValue(L, 1, 2, 3);
     else if (lua_isnil(L, 3))
@@ -820,9 +809,6 @@ int namecall_hook(lua_State* L)
         }
         if (key == "PreloadAsync" && lua_isuserdata(L, 1) && lua_gettop(L) >= 2 && lua_istable(L, 2))
         {
-            // Must dispatch through the native __namecall: the PreloadAsync C
-            // entrypoint relies on its own closure's upvalues and crashes when
-            // invoked under the generic __namecall frame.
             FilterPreloadAsyncList(L, 2);
             return RecordNamecallResult(L, entryNargs, original_namecall(L));
         }
@@ -881,25 +867,12 @@ int namecall_hook(lua_State* L)
 
     if (!has_hooked_c_closure() || (Shared::RobloxState && L->global != Shared::RobloxState->global))
         return RecordNamecallResult(L, entryNargs, original_namecall(L));
-
-    // A shared method hook applies to every caller of that closure, including
-    // ordinary game threads. Executor-specific methods remain in the gate above.
-    // A bound method closure and the generic __namecall closure are distinct.
-    // Route only an explicitly hooked method through its own closure so
-    // instance:Method(...) and instance.Method(instance, ...) agree.
-    // Resolving a colon-call's bound method must not also invoke a user
-    // __index hook: the VM's namecall dispatch never does that.
     TString* methodName = L->namecall;
     const int methodSlot = L->cachedslot;
-    // The native index closure carries its own cache upvalues. Calling its
-    // C entrypoint under a __namecall frame would supply the wrong upvalues.
     lua_pushlightuserdata(L, const_cast<char*>(&g_NativeInstanceIndexKey));
     lua_rawget(L, LUA_REGISTRYINDEX);
     lua_pushvalue(L, 1);
     lua_pushlstring(L, key.data(), key.size());
-    // A missing method must be diagnosed by the native namecall body.
-    // Letting the lookup raise here changes both the error's stack frame
-    // and the behavior of error handlers that inspect the failing call.
     const int lookupStatus = lua_pcall(L, 2, 1, 0);
     L->namecall = methodName;
     L->cachedslot = methodSlot;
