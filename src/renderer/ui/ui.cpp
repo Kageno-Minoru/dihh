@@ -4617,6 +4617,7 @@ void module::core::graphics::ui::c_ui::draw()
                         static char emu_status[4096] = {};
                         const int emu_status_len =
                             emu_api->status ? emu_api->status(emu_status, sizeof(emu_status)) : 0;
+                        emu_status[sizeof(emu_status) - 1] = '\0';
 
                         int flag_count = 0;
                         for (uint32_t i = 0; i < emu_api->flag_count; ++i)

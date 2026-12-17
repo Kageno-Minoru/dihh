@@ -1,4 +1,4 @@
-// version-219ebb0408944973 (0.751.0.7511587) offsets (Credoxy/Achilles dumps)
+// version-dd5930ab197f4590 (0.751.0.7511591) offsets
 #pragma once
 #include <Windows.h>
 
@@ -548,5 +548,5 @@ const uintptr_t OpcodeDecodeTable = REBASE(0x77EBDF0);
 
 namespace ClientBuild
 {
-inline constexpr const char* Version = "version-219ebb0408944973";
+inline constexpr const char* Version = "version-dd5930ab197f4590";
 }
