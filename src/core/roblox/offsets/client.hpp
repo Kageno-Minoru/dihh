@@ -543,10 +543,10 @@ namespace Security
 {
 inline constexpr uintptr_t LuauLoadDtcPatch = 0x24E51F0;
 }
-const uintptr_t OpcodeDecodeTable = REBASE(0x77EBDF0);
+const uintptr_t OpcodeDecodeTable = REBASE(0x77EBEB0);
 } // namespace ClientOffsets
 
 namespace ClientBuild
 {
-inline constexpr const char* Version = "version-dd5930ab197f4590";
+inline constexpr const char* Version = "version-43c2aca1168645f1";
 }
