@@ -3,7 +3,7 @@
 #include "core/roblox/security/xorstr.hpp"
 
 #ifndef ORION_VERSION
-#define ORION_VERSION "1.4.4"
+#define ORION_VERSION "1.4.5"
 #endif
 
 namespace ModuleInfo
