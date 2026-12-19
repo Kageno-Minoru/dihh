@@ -1,6 +1,6 @@
 ![banner](@ezanism.gif)
 
-version-dd5930ab197f4590 supported (thanks again again to angek0870 :3)
+version-c1f9d027352b4852 supported (thanks again again to angek0870 :3)
 
 credit : nil(nildadev), 27km(32mms), vinyx(rqxcq), angek(angek0870), skidding hq server and etc
 
