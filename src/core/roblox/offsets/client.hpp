@@ -70,7 +70,7 @@ namespace RobloxProperty
 {
 const uintptr_t GetProperty = REBASE(0x1DEADE0);
 const uintptr_t KTable = REBASE(0x8A62A40);
-const uintptr_t NameManagerPtr = 0;                     // 0.751 intern wrapper loads its name manager itself
+const uintptr_t NameManagerPtr = REBASE(0x8AFB408);
 const uintptr_t InternPropertyName = REBASE(0x34F65F0); // ClassDescriptor::HashLookUp(name) -> interned name node
 const uintptr_t LookupPropertyName = REBASE(0x34F6A00);
 const uintptr_t OperatorDelete = REBASE(0x4F935D0);
@@ -262,8 +262,8 @@ namespace DataModel
 const uintptr_t Children = 0x70;
 const uintptr_t InstanceSubobject = 0x1F0;
 const uintptr_t PlaceId = 0x1A8;
-const uintptr_t FakeDataModelToDataModel = 0x1F0;
-const uintptr_t FakeDataModelPointer = REBASE(0x940D250);
+const uintptr_t FakeDataModelToDataModel = 0x1F8;
+const uintptr_t FakeDataModelPointer = REBASE(0x940D350);
 const uintptr_t InParallelPhase = 0x58D;
 } // namespace DataModel
 
@@ -272,9 +272,9 @@ namespace ScriptContext
 const uintptr_t Face = 0xA78;
 const uintptr_t RequireBypass = 0xB58;
 const uintptr_t DataModel = 0x100;
-const uintptr_t ModuleLoader = 0xA90;
-const uintptr_t StartedModules = 0xAC8;
-const uintptr_t ExtraSpaceLink = 0x28;
+const uintptr_t ModuleLoader = 0xAA8;
+const uintptr_t StartedModules = 0xB30;
+const uintptr_t ExtraSpaceLink = 0x18;
 } // namespace ScriptContext
 
 namespace StartedModuleSet
@@ -322,27 +322,27 @@ const uintptr_t GetSetVftGetter = 0x18;
 const uintptr_t GetSetVftSetter = 0x20;
 const uintptr_t RefDescriptorVftGetValue = 0x100;
 const uintptr_t EnumDescriptorVftGetValue = 0x110;
-const uintptr_t ValueGetUnavailable = REBASE(0xAC0B50);
-const uintptr_t ValueSetUnavailable = REBASE(0x7FAFD0);
-const uintptr_t OptionalCoordinateFrameDtor = REBASE(0x1D722D0);
-const uintptr_t IdentityCoordinateFrame = REBASE(0x6A845A8);
+const uintptr_t ValueGetUnavailable = REBASE(0xCA2C70);
+const uintptr_t ValueSetUnavailable = REBASE(0x7F9950);
+const uintptr_t OptionalCoordinateFrameDtor = REBASE(0x1DCF490);
+const uintptr_t IdentityCoordinateFrame = REBASE(0x6BB84D8);
 const uintptr_t OptionalCoordinateFrameEngaged = 0x2;
 const uintptr_t OptionalCoordinateFrameTagMask = 0x3;
-const uintptr_t NetAssetRefRelease = REBASE(0x1DDF010);
+const uintptr_t NetAssetRefRelease = REBASE(0x1DDF0A0);
 const uintptr_t NetAssetRefHandleGuid = 0x10;
 const uintptr_t NetAssetRefHandleType = 0x20;
-const uintptr_t NetAssetManagerGet = REBASE(0x1D816C0);
+const uintptr_t NetAssetManagerGet = REBASE(0x1DDF600);
 const uintptr_t NetAssetProxyHolder = 0x8;
-const uintptr_t NetAssetProxyVftSolidMesh = REBASE(0x736FD60);
-const uintptr_t SolidMeshSize = REBASE(0x320F340);
-const uintptr_t SolidMeshWrite = REBASE(0x320F420);
+const uintptr_t NetAssetProxyVftSolidMesh = REBASE(0x74415A8);
+const uintptr_t SolidMeshSize = REBASE(0x3643AD0);
+const uintptr_t SolidMeshWrite = REBASE(0x3643BB0);
 const uintptr_t SharedRepWeakCount = 0xC;
-const uintptr_t PushContent = REBASE(0x1F5B8C0);
+const uintptr_t PushContent = REBASE(0x1FC6DF0);
 const uintptr_t ContentSourcePayload = 0x10;
 const uintptr_t FacsControlsVector = 0x20;
-const uintptr_t StringTidy = REBASE(0x76FD80);
-const uintptr_t FloatVectorTidy = REBASE(0x770500);
-const uintptr_t SharedCountRelease = REBASE(0x754120);
+const uintptr_t StringTidy = REBASE(0x76FAB0);
+const uintptr_t FloatVectorTidy = REBASE(0x76E690);
+const uintptr_t SharedCountRelease = REBASE(0x751F90);
 constexpr uint32_t ContentSourceTypeMax = 4;
 constexpr uint32_t FlagScriptable = 0x10;
 } // namespace Property
@@ -363,9 +363,9 @@ namespace AssetContentMap
 {
 const uintptr_t Size = 0x0;
 const uintptr_t Capacity = 0x4;
-const uintptr_t Control = 0x8;
-const uintptr_t Slots = 0x10;
-const uintptr_t BucketShift = 0x1C;
+const uintptr_t Control = 0x18;
+const uintptr_t Slots = 0x20;
+const uintptr_t BucketShift = 0xC;
 const uintptr_t HeaderHighWater = 0x4;
 const uintptr_t HeaderLeafWordBase = 0x10;
 const uintptr_t HeaderBitmap = 0x18;
@@ -451,7 +451,7 @@ constexpr const char* JobNameRecv = "Net PacketReceive";
 namespace RbxTransport
 {
 const uintptr_t ConnVTable = REBASE(0x76191C0);
-const int VTableSlotCount = 28;
+const int VTableSlotCount = 30;
 
 const int SendSlot = 7;
 const int SendRawSlot = 6;
@@ -478,7 +478,7 @@ const uintptr_t InterfaceVTable = REBASE(0x76706C0);
 const uint32_t InterfaceVPtrOff = 0x98;
 const int InterfaceSlotCount = 11;
 const int OnReceiveSlot = 2;
-const uintptr_t OnReceive = REBASE(0x4D23AB0);
+const uintptr_t OnReceive = REBASE(0x4D234C0);
 const uint32_t OwnerConnOff = 0xF78;
 const uint32_t OwnerConnScanLimit = 0x1200;
 } // namespace Client
@@ -495,7 +495,7 @@ namespace SharedString
 {
 const uintptr_t NodeString = 0x18;
 const uintptr_t NodeRefCount = 0x40;
-const uintptr_t Release = REBASE(0x82FDF0);
+const uintptr_t Release = REBASE(0x830090);
 } // namespace SharedString
 
 namespace Flags
@@ -528,7 +528,7 @@ namespace Luau
 {
 const uintptr_t NewUserdataTagged = REBASE(0x24C5420);
 const uintptr_t Throw = REBASE(0x24C7210);
-const uintptr_t CallInternal = REBASE(0x24C2A20);
+const uintptr_t CallInternal = REBASE(0x24C36D0);
 const uintptr_t CallYieldable = REBASE(0x24C72F0);
 const uintptr_t Execute = REBASE(0x2504CA0);
 const uintptr_t ExecuteSingleStep = REBASE(0x24F8140);
