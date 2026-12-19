@@ -117,6 +117,46 @@ static bool CheckPointer(uintptr_t Address)
 }
 } // namespace Checker
 
+static const char* decode_interned_name(uintptr_t namePtr)
+{
+    if (!namePtr || !can_read(namePtr, 1))
+        return nullptr;
+
+    // 0.751 NameManager stores interned names in an MSVC std::string-like
+    // object: 16-byte inline buffer (or heap pointer) at +0x0, size at +0x10
+    // and capacity at +0x18. Short names keep their characters inline at
+    // namePtr; longer names (e.g. AttributesSerialize) use the heap pointer.
+    size_t size = 0;
+    size_t capacity = 0;
+    if (can_read(namePtr + 0x10, sizeof(size_t) * 2) && read_value(namePtr + 0x10, size) &&
+        read_value(namePtr + 0x18, capacity) && size > 0 && size < 4096 && capacity >= size &&
+        capacity < 0x100000)
+    {
+        uintptr_t dataAddress = namePtr;
+        if (capacity >= 16)
+        {
+            if (!read_value(namePtr, dataAddress) || !dataAddress || !can_read(dataAddress, size + 1))
+                dataAddress = 0;
+        }
+        else if (!can_read(namePtr, size + 1))
+        {
+            dataAddress = 0;
+        }
+
+        if (dataAddress)
+        {
+            const char* str = reinterpret_cast<const char*>(dataAddress);
+            if (str[0] >= 0x20 && str[0] <= 0x7E && str[size] == '\0')
+                return str;
+        }
+    }
+
+    const char* direct = reinterpret_cast<const char*>(namePtr);
+    if (direct[0] >= 0x20 && direct[0] <= 0x7E)
+        return direct;
+    return nullptr;
+}
+
 const char* get_property_name(uintptr_t prop)
 {
     if (!prop)
@@ -125,19 +165,8 @@ const char* get_property_name(uintptr_t prop)
     if (can_read(prop + 0x8, sizeof(uintptr_t)))
     {
         uintptr_t namePtr = seh_read_ptr(prop + 0x8);
-        if (namePtr && can_read(namePtr, 1))
-        {
-            const char* str = reinterpret_cast<const char*>(namePtr);
-            if (str[0] >= 0x20 && str[0] <= 0x7E)
-                return str;
-        }
-
-        if (can_read(prop + 0x8, 1))
-        {
-            const char* inlinedStr = reinterpret_cast<const char*>(prop + 0x8);
-            if (inlinedStr[0] >= 0x20 && inlinedStr[0] <= 0x7E)
-                return inlinedStr;
-        }
+        if (const char* name = decode_interned_name(namePtr))
+            return name;
     }
 
     // Some descriptor layouts keep the name only at +0x68 (verified:
@@ -146,12 +175,8 @@ const char* get_property_name(uintptr_t prop)
     if (can_read(prop + Offsets::Instance::Name, sizeof(uintptr_t)))
     {
         uintptr_t namePtr = seh_read_ptr(prop + Offsets::Instance::Name);
-        if (namePtr && can_read(namePtr, 1))
-        {
-            const char* str = reinterpret_cast<const char*>(namePtr);
-            if (str[0] >= 0x20 && str[0] <= 0x7E)
-                return str;
-        }
+        if (const char* name = decode_interned_name(namePtr))
+            return name;
     }
 
     return nullptr;

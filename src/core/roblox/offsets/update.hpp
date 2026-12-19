@@ -443,16 +443,21 @@ inline auto Void = (void(__fastcall*)(lua_State*, void**))Offsets::InstanceBridg
 inline auto Void2 = (void(__fastcall*)(lua_State*, void*))Offsets::InstanceBridge::Push;
 inline auto Weak = (void(__fastcall*)(lua_State*, std::weak_ptr<std::uintptr_t>))Offsets::InstanceBridge::Push;
 } // namespace InstanceBridge
-// 0.751: ClassDescriptor::HashLookUp (0x34F52B0) is a one-argument wrapper
-// around the name-manager interner: it loads its own manager, interns the C
-// string and returns the interned name node pointer used as the lookup key.
-using InternT = std::uintptr_t(__fastcall*)(const char*);
+// 0.751.0.7511602: InternPropertyName is the raw name-manager method taking
+// (NameManager*, const char*); NameManagerPtr holds the manager pointer.
+using InternT = std::uintptr_t(__fastcall*)(std::uintptr_t, const char*);
 using FindBucketT = LookupResult*(__fastcall*)(std::uintptr_t, LookupResult*, const std::uintptr_t*, std::uint32_t);
 
 inline std::uintptr_t InternName(const char* name)
 {
+    if (!name || !name[0])
+        return 0;
     const auto function = reinterpret_cast<InternT>(Offsets::ClassDescriptor::GetPropertyData);
-    return name ? function(name) : 0;
+    const std::uintptr_t manager =
+        *reinterpret_cast<const std::uintptr_t*>(ClientOffsets::RobloxProperty::NameManagerPtr);
+    if (!manager)
+        return 0;
+    return function(manager, name);
 }
 
 inline LookupResult* FindBucket(std::uintptr_t table, LookupResult* output, const std::uintptr_t* key,
