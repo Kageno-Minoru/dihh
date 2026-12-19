@@ -593,43 +593,41 @@ inline int module::core::environment::c_http::http_get(lua_State* L)
     }
     headers.insert({("Accept"), ("*/*")});
 
-    return Yielding::YieldExecution(L,
-                                    [url, headers, noCache]() -> std::function<int(lua_State*)>
-                                    {
-                                        LOG_TRACE("HTTP", "GET started: url=%s", url.c_str());
-                                        auto result =
-                                            std::make_shared<http_result_t>(do_request(H_GET, url, headers, ""));
-                                        LOG_TRACE("HTTP", "GET finished: url=%s status=%d bytes=%zu error=%s",
-                                                  url.c_str(), result->status_code, result->body.size(),
-                                                  result->error.c_str());
+    return Yielding::YieldExecution(
+        L,
+        [url, headers, noCache]() -> std::function<int(lua_State*)>
+        {
+            LOG_TRACE("HTTP", "GET started: url=%s", url.c_str());
+            auto result = std::make_shared<http_result_t>(do_request(H_GET, url, headers, ""));
+            LOG_TRACE("HTTP", "GET finished: url=%s status=%d bytes=%zu error=%s", url.c_str(), result->status_code,
+                      result->body.size(), result->error.c_str());
 
-                                        return [result, url, noCache](lua_State* L) -> int
-                                        {
-                                            // A failed request must not look like a successful body. Raising
-                                            // from this resume callback surfaces as "resume callback raised a
-                                            // native exception", so report nil plus the reason instead.
-                                            if (!result->success)
-                                            {
-                                                lua_pushlightuserdata(L, &kHttpErrorMarker);
-                                                lua_pushstring(L, result->error.empty() ? ("request failed")
-                                                                                        : result->error.c_str());
-                                                return 2;
-                                            }
+            return [result, url, noCache](lua_State* L) -> int
+            {
+                // A failed request must not look like a successful body. Raising
+                // from this resume callback surfaces as "resume callback raised a
+                // native exception", so report nil plus the reason instead.
+                if (!result->success)
+                {
+                    lua_pushlightuserdata(L, &kHttpErrorMarker);
+                    lua_pushstring(L, result->error.empty() ? ("request failed") : result->error.c_str());
+                    return 2;
+                }
 
-                                            if (result->status_code < 200 || result->status_code >= 300)
-                                            {
-                                                lua_pushlightuserdata(L, &kHttpErrorMarker);
-                                                lua_pushfstring(L, ("HTTP %d"), result->status_code);
-                                                return 2;
-                                            }
+                if (result->status_code < 200 || result->status_code >= 300)
+                {
+                    lua_pushlightuserdata(L, &kHttpErrorMarker);
+                    lua_pushfstring(L, ("HTTP %d"), result->status_code);
+                    return 2;
+                }
 
-                                            if (!noCache)
-                                                http_cache_store(url, result->body);
+                if (!noCache)
+                    http_cache_store(url, result->body);
 
-                                            lua_pushlstring(L, result->body.data(), result->body.size());
-                                            return 1;
-                                        };
-                                    });
+                lua_pushlstring(L, result->body.data(), result->body.size());
+                return 1;
+            };
+        });
 }
 
 inline int module::core::environment::c_http::request(lua_State* L)
@@ -793,8 +791,7 @@ inline int module::core::environment::c_http::request(lua_State* L)
             LOG_TRACE("HTTP", "request started: method=%d url=%s", static_cast<int>(method), url.c_str());
             auto response = std::make_shared<http_result_t>(do_request(method, url, headers, body, content_type));
             LOG_TRACE("HTTP", "request finished: url=%s success=%d status=%d bytes=%zu error=%s", url.c_str(),
-                      response->success ? 1 : 0, response->status_code, response->body.size(),
-                      response->error.c_str());
+                      response->success ? 1 : 0, response->status_code, response->body.size(), response->error.c_str());
 
             return [response](lua_State* L) -> int
             {
@@ -948,8 +945,8 @@ inline int module::core::environment::c_http::http_post(lua_State* L)
     return Yielding::YieldExecution(L,
                                     [url, body, headers, content_type]() -> std::function<int(lua_State*)>
                                     {
-                                        auto result =
-                                            std::make_shared<http_result_t>(do_request(H_POST, url, headers, body, content_type));
+                                        auto result = std::make_shared<http_result_t>(
+                                            do_request(H_POST, url, headers, body, content_type));
 
                                         return [result](lua_State* L) -> int
                                         {
