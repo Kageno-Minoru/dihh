@@ -18,8 +18,8 @@ struct PooledHttpClient
 
 std::mutex g_HttpPoolMutex;
 std::unordered_map<std::string, std::vector<PooledHttpClient>> g_HttpClientPool;
-constexpr size_t kMaxPooledClientsPerHost = 4;
-constexpr auto kMaxPooledClientIdle = std::chrono::seconds(5);
+constexpr size_t kMaxPooledClientsPerHost = 128;
+constexpr auto kMaxPooledClientIdle = std::chrono::seconds(30);
 
 std::unique_ptr<httplib::Client> AcquireHttpClient(const std::string& scheme_host, bool isHttps, bool& reused)
 {
@@ -45,9 +45,10 @@ std::unique_ptr<httplib::Client> AcquireHttpClient(const std::string& scheme_hos
     reused = false;
     auto cli = std::make_unique<httplib::Client>(scheme_host);
     cli->set_address_family(AF_INET);
+    cli->set_tcp_nodelay(true);
     cli->set_keep_alive(true);
     cli->set_follow_location(true);
-    cli->set_connection_timeout(5, 0);
+    cli->set_connection_timeout(3, 0);
     cli->set_read_timeout(15, 0);
     cli->set_write_timeout(15, 0);
     cli->set_decompress(false);
@@ -311,8 +312,8 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
     const auto elapsedMs =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTime).count();
     if (elapsedMs >= 80)
-        LOGF("Perf", "HTTP %s took %lldms (status=%d)", url.c_str(), static_cast<long long>(elapsedMs),
-             result.status_code);
+        LOG_TRACE("Perf", "HTTP %s took %lldms (status=%d)", url.c_str(), static_cast<long long>(elapsedMs),
+                  result.status_code);
 
     return result;
 }
@@ -595,35 +596,37 @@ inline int module::core::environment::c_http::http_get(lua_State* L)
     return Yielding::YieldExecution(L,
                                     [url, headers, noCache]() -> std::function<int(lua_State*)>
                                     {
-                                        LOGF("HTTP", "GET started: url=%s", url.c_str());
-                                        http_result_t result = do_request(H_GET, url, headers, "");
-                                        LOGF("HTTP", "GET finished: url=%s status=%d bytes=%zu error=%s", url.c_str(),
-                                             result.status_code, result.body.size(), result.error.c_str());
+                                        LOG_TRACE("HTTP", "GET started: url=%s", url.c_str());
+                                        auto result =
+                                            std::make_shared<http_result_t>(do_request(H_GET, url, headers, ""));
+                                        LOG_TRACE("HTTP", "GET finished: url=%s status=%d bytes=%zu error=%s",
+                                                  url.c_str(), result->status_code, result->body.size(),
+                                                  result->error.c_str());
 
                                         return [result, url, noCache](lua_State* L) -> int
                                         {
                                             // A failed request must not look like a successful body. Raising
                                             // from this resume callback surfaces as "resume callback raised a
                                             // native exception", so report nil plus the reason instead.
-                                            if (!result.success)
+                                            if (!result->success)
                                             {
                                                 lua_pushlightuserdata(L, &kHttpErrorMarker);
-                                                lua_pushstring(L, result.error.empty() ? ("request failed")
-                                                                                       : result.error.c_str());
+                                                lua_pushstring(L, result->error.empty() ? ("request failed")
+                                                                                        : result->error.c_str());
                                                 return 2;
                                             }
 
-                                            if (result.status_code < 200 || result.status_code >= 300)
+                                            if (result->status_code < 200 || result->status_code >= 300)
                                             {
                                                 lua_pushlightuserdata(L, &kHttpErrorMarker);
-                                                lua_pushfstring(L, ("HTTP %d"), result.status_code);
+                                                lua_pushfstring(L, ("HTTP %d"), result->status_code);
                                                 return 2;
                                             }
 
                                             if (!noCache)
-                                                http_cache_store(url, result.body);
+                                                http_cache_store(url, result->body);
 
-                                            lua_pushlstring(L, result.body.data(), result.body.size());
+                                            lua_pushlstring(L, result->body.data(), result->body.size());
                                             return 1;
                                         };
                                     });
@@ -787,32 +790,33 @@ inline int module::core::environment::c_http::request(lua_State* L)
         L,
         [=]() -> std::function<int(lua_State*)>
         {
-            LOGF("HTTP", "request started: method=%d url=%s", static_cast<int>(method), url.c_str());
-            http_result_t response = do_request(method, url, headers, body, content_type);
-            LOGF("HTTP", "request finished: url=%s success=%d status=%d bytes=%zu error=%s", url.c_str(),
-                 response.success ? 1 : 0, response.status_code, response.body.size(), response.error.c_str());
+            LOG_TRACE("HTTP", "request started: method=%d url=%s", static_cast<int>(method), url.c_str());
+            auto response = std::make_shared<http_result_t>(do_request(method, url, headers, body, content_type));
+            LOG_TRACE("HTTP", "request finished: url=%s success=%d status=%d bytes=%zu error=%s", url.c_str(),
+                      response->success ? 1 : 0, response->status_code, response->body.size(),
+                      response->error.c_str());
 
             return [response](lua_State* L) -> int
             {
-                if (!response.success)
+                if (!response->success)
                 {
-                    lua_pushstring(L, (("request failed: ") + response.error).c_str());
+                    lua_pushstring(L, (("request failed: ") + response->error).c_str());
                     return 1;
                 }
 
                 lua_newtable(L);
-                lua_pushboolean(L, response.status_code >= 200 && response.status_code < 300);
+                lua_pushboolean(L, response->status_code >= 200 && response->status_code < 300);
                 lua_setfield(L, -2, ("Success"));
 
-                lua_pushinteger(L, response.status_code);
+                lua_pushinteger(L, response->status_code);
                 lua_setfield(L, -2, ("StatusCode"));
 
-                std::string phrase = get_status_phrase(response.status_code);
+                std::string phrase = get_status_phrase(response->status_code);
                 lua_pushstring(L, phrase.c_str());
                 lua_setfield(L, -2, ("StatusMessage"));
 
                 lua_newtable(L);
-                for (auto& header : response.headers)
+                for (auto& header : response->headers)
                 {
                     lua_pushstring(L, header.first.c_str());
                     lua_pushstring(L, header.second.c_str());
@@ -821,7 +825,7 @@ inline int module::core::environment::c_http::request(lua_State* L)
                 lua_setfield(L, -2, ("Headers"));
 
                 lua_newtable(L);
-                auto set_cookie_range = response.headers.equal_range(("Set-Cookie"));
+                auto set_cookie_range = response->headers.equal_range(("Set-Cookie"));
                 for (auto it = set_cookie_range.first; it != set_cookie_range.second; ++it)
                 {
                     const std::string& cookie = it->second;
@@ -837,7 +841,7 @@ inline int module::core::environment::c_http::request(lua_State* L)
                 }
                 lua_setfield(L, -2, ("Cookies"));
 
-                lua_pushlstring(L, response.body.data(), response.body.size());
+                lua_pushlstring(L, response->body.data(), response->body.size());
                 lua_setfield(L, -2, ("Body"));
 
                 return 1;
@@ -944,25 +948,26 @@ inline int module::core::environment::c_http::http_post(lua_State* L)
     return Yielding::YieldExecution(L,
                                     [url, body, headers, content_type]() -> std::function<int(lua_State*)>
                                     {
-                                        http_result_t result = do_request(H_POST, url, headers, body, content_type);
+                                        auto result =
+                                            std::make_shared<http_result_t>(do_request(H_POST, url, headers, body, content_type));
 
                                         return [result](lua_State* L) -> int
                                         {
-                                            if (!result.success)
+                                            if (!result->success)
                                             {
-                                                lua_pushstring(L, (("http_post failed: ") + result.error).c_str());
+                                                lua_pushstring(L, (("http_post failed: ") + result->error).c_str());
                                                 return 1;
                                             }
 
-                                            if (result.status_code < 200 || result.status_code >= 300)
+                                            if (result->status_code < 200 || result->status_code >= 300)
                                             {
                                                 std::stringstream err;
-                                                err << ("http_post returned status: ") << result.status_code;
+                                                err << ("http_post returned status: ") << result->status_code;
                                                 lua_pushstring(L, err.str().c_str());
                                                 return 1;
                                             }
 
-                                            lua_pushlstring(L, result.body.data(), result.body.size());
+                                            lua_pushlstring(L, result->body.data(), result->body.size());
                                             return 1;
                                         };
                                     });

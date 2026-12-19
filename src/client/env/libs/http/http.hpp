@@ -14,6 +14,7 @@
 #include <vector>
 
 #define CPPHTTPLIB_MBEDTLS_SUPPORT
+#define CPPHTTPLIB_USE_NON_BLOCKING_GETADDRINFO
 #include "client/env/env.hpp"
 #include "client/env/yielding/yielding.hpp"
 #include "core/diagnostics/log.hpp"

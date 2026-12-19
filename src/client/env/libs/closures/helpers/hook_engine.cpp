@@ -1710,7 +1710,7 @@ inline int FinishLoadstring(lua_State* L, const std::string& Bytecode, const cha
     Closure* cls = clvalue(luaA_toobject(L, -1));
     task_scheduler::SetProtoCapabilities(cls->l.p, &MaxCapabilities);
 
-    LOGF("Loadstring", "Loaded %zu byte bytecode", Bytecode.size());
+    LOG_TRACE("Loadstring", "Loaded %zu byte bytecode", Bytecode.size());
     return 1;
 }
 
@@ -1832,7 +1832,7 @@ int loadstring(lua_State* L)
     std::string Source(rawSource, sourceLen);
     std::string ChunkName = luaL_optstring(L, 2, ("@Script"));
 
-    LOGF("Loadstring", "Compiling %zu bytes (head=%.60s)", sourceLen, Source.c_str());
+    LOG_TRACE("Loadstring", "Compiling %zu bytes (head=%.60s)", sourceLen, Source.c_str());
 
     std::string CachedBytecode;
     if (Execution::TryGetCachedBytecode(Source, CachedBytecode))

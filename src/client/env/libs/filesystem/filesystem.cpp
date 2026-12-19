@@ -157,29 +157,36 @@ bool FileIO(const wchar_t* path, char** data, size_t* len, const char* writeData
 {
     if (writeData)
     {
-        wchar_t parent[MAX_PATH_W];
-        wcscpy_s(parent, path);
-        wchar_t* slash = wcsrchr(parent, L'\\');
-        if (slash)
-        {
-            *slash = L'\0';
-            wchar_t* start = parent;
-            if (parent[0] && parent[1] == L':' && parent[2] == L'\\')
-                start = parent + 3;
-            for (wchar_t* p = start; *p; p++)
-            {
-                if (*p != L'\\')
-                    continue;
-                *p = L'\0';
-                if (*parent)
-                    CreateDirectoryW(parent, nullptr);
-                *p = L'\\';
-            }
-            CreateDirectoryW(parent, nullptr);
-        }
-
         HANDLE h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, append ? OPEN_ALWAYS : CREATE_ALWAYS,
                                FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+        {
+            // Only create missing parent directories when the direct open
+            // fails; doing it on every write adds a pile of syscalls to hot
+            // file-writing loops.
+            wchar_t parent[MAX_PATH_W];
+            wcscpy_s(parent, path);
+            wchar_t* slash = wcsrchr(parent, L'\\');
+            if (slash)
+            {
+                *slash = L'\0';
+                wchar_t* start = parent;
+                if (parent[0] && parent[1] == L':' && parent[2] == L'\\')
+                    start = parent + 3;
+                for (wchar_t* p = start; *p; p++)
+                {
+                    if (*p != L'\\')
+                        continue;
+                    *p = L'\0';
+                    if (*parent)
+                        CreateDirectoryW(parent, nullptr);
+                    *p = L'\\';
+                }
+                CreateDirectoryW(parent, nullptr);
+            }
+            h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, append ? OPEN_ALWAYS : CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+        }
         if (h == INVALID_HANDLE_VALUE)
             return false;
         if (append)
@@ -457,7 +464,7 @@ int writefile(lua_State* L)
     size_t len = 0;
     const char* data = luaL_checklstring(L, 2, &len);
     const char* rawPath = lua_tostring(L, 1);
-    LOGF("FS", "writefile path=%s len=%zu", rawPath ? rawPath : "(null)", len);
+    LOG_TRACE("FS", "writefile path=%s len=%zu", rawPath ? rawPath : "(null)", len);
     if (!FileIO(path, nullptr, nullptr, data, len, false))
         return Err(L, ("Failed to write file"));
     return 0;
