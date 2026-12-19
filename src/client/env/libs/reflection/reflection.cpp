@@ -157,6 +157,8 @@ const char* get_property_name(uintptr_t prop)
     return nullptr;
 }
 
+static void collect_class_properties(std::uintptr_t classDescriptor, std::vector<uintptr_t>& props);
+
 uintptr_t get_instance_prop_by_name(lua_State* L, uintptr_t instance, const char* propName)
 {
     if (!instance || !propName || !can_read(instance + Offsets::Instance::ClassDescriptor, sizeof(uintptr_t)))
@@ -172,6 +174,15 @@ uintptr_t get_instance_prop_by_name(lua_State* L, uintptr_t instance, const char
     while (super && visited.find(super) == visited.end())
     {
         visited.insert(super);
+
+        std::vector<uintptr_t> tableProps;
+        collect_class_properties(super, tableProps);
+        for (uintptr_t prop : tableProps)
+        {
+            const char* name = get_property_name(prop);
+            if (name && std::strcmp(name, propName) == 0)
+                return prop;
+        }
 
         if (can_read(super + 0x28, sizeof(uintptr_t) * 2))
         {
@@ -488,8 +499,12 @@ bool resolve_property(lua_State* L, std::uintptr_t& out_instance, std::uintptr_t
                                     can_read(propertyDescriptor + Offsets::Instance::PropertyDescriptorBitFlags,
                                              sizeof(uint32_t)))
                                 {
-                                    out_prop = propertyDescriptor;
-                                    return true;
+                                    const char* resolvedName = get_property_name(propertyDescriptor);
+                                    if (resolvedName && std::strcmp(resolvedName, propertyName) == 0)
+                                    {
+                                        out_prop = propertyDescriptor;
+                                        return true;
+                                    }
                                 }
                             }
                         }
@@ -523,9 +538,82 @@ void write_scriptable_flag(uintptr_t prop, bool state) noexcept
     seh_write_u32(prop + Offsets::Instance::PropertyDescriptorBitFlags, (flags & ~0x10u) | (state ? 0x10u : 0));
 }
 
+static int scriptable_overrides_table(lua_State* L)
+{
+    lua_pushlightuserdata(L, reinterpret_cast<void*>(&scriptable_overrides_table));
+    lua_rawget(L, LUA_REGISTRYINDEX);
+    if (lua_istable(L, -1))
+        return 1;
+    lua_pop(L, 1);
+
+    lua_newtable(L);
+    lua_newtable(L);
+    lua_pushstring(L, "k");
+    lua_setfield(L, -2, "__mode");
+    lua_setmetatable(L, -2);
+
+    lua_pushlightuserdata(L, reinterpret_cast<void*>(&scriptable_overrides_table));
+    lua_pushvalue(L, -2);
+    lua_rawset(L, LUA_REGISTRYINDEX);
+    return 1;
+}
+
+static bool fetch_scriptable_override(lua_State* L, int idx, const char* name, bool& out)
+{
+    if (!L || !lua_isuserdata(L, idx) || !name || !name[0])
+        return false;
+    const int top = lua_gettop(L);
+    scriptable_overrides_table(L);
+    const int tbl = lua_gettop(L);
+    lua_pushvalue(L, idx);
+    lua_rawget(L, tbl);
+
+    bool found = false;
+    if (lua_istable(L, -1))
+    {
+        lua_pushstring(L, name);
+        lua_rawget(L, -2);
+        if (lua_type(L, -1) == LUA_TBOOLEAN)
+        {
+            out = lua_toboolean(L, -1) != 0;
+            found = true;
+        }
+        lua_pop(L, 1);
+    }
+
+    lua_settop(L, top);
+    return found;
+}
+
+static void store_scriptable_override(lua_State* L, int idx, const char* name, bool value)
+{
+    if (!L || !lua_isuserdata(L, idx) || !name || !name[0])
+        return;
+    const int top = lua_gettop(L);
+    scriptable_overrides_table(L);
+    const int tbl = lua_gettop(L);
+    lua_pushvalue(L, idx);
+    lua_rawget(L, tbl);
+    if (!lua_istable(L, -1))
+    {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, idx);
+        lua_pushvalue(L, -2);
+        lua_rawset(L, tbl);
+    }
+    lua_pushboolean(L, value ? 1 : 0);
+    lua_setfield(L, -2, name);
+    lua_settop(L, top);
+}
+
 ScopedScriptable::ScopedScriptable(lua_State* L, int udIndex, const char* propName) noexcept
 {
-    if (scriptable_overrides.empty() || !L || !lua_isuserdata(L, udIndex) || !propName || !propName[0])
+    if (!L || !lua_isuserdata(L, udIndex) || !propName || !propName[0])
+        return;
+
+    bool enabled = false;
+    if (!fetch_scriptable_override(L, udIndex, propName, enabled))
         return;
 
     if (lua_objlen(L, udIndex) < sizeof(uintptr_t))
@@ -533,34 +621,9 @@ ScopedScriptable::ScopedScriptable(lua_State* L, int udIndex, const char* propNa
     const uintptr_t fastInst = seh_read_ptr(reinterpret_cast<uintptr_t>(lua_touserdata(L, udIndex)));
     if (!fastInst)
         return;
-    auto instIt = scriptable_overrides.find(fastInst);
-    if (instIt == scriptable_overrides.end() || instIt->second.empty())
-        return;
 
-    uintptr_t inst = 0;
-    uintptr_t prop = 0;
-    if (udIndex == 1 && lua_isstring(L, 2))
-    {
-        if (!resolve_property(L, inst, prop) || !inst || !prop)
-            return;
-    }
-    else
-    {
-        inst = fastInst;
-        prop = get_instance_prop_by_name(L, inst, propName);
-        if (!prop)
-            return;
-    }
-
-    if (inst != fastInst)
-    {
-        instIt = scriptable_overrides.find(inst);
-        if (instIt == scriptable_overrides.end())
-            return;
-    }
-
-    auto propIt = instIt->second.find(prop);
-    if (propIt == instIt->second.end())
+    const uintptr_t prop = get_instance_prop_by_name(L, fastInst, propName);
+    if (!prop)
         return;
 
     const uintptr_t flagsAddr = prop + Offsets::Instance::PropertyDescriptorBitFlags;
@@ -568,9 +631,7 @@ ScopedScriptable::ScopedScriptable(lua_State* L, int udIndex, const char* propNa
         return;
 
     const uint32_t flags = seh_read_u32(flagsAddr);
-    const uint32_t wanted = propIt->second ? (flags | 0x10u) : (flags & ~0x10u);
-    LOGF("Reflection", "ScopedScriptable match prop='%s' inst=0x%llX prop=0x%llX flags=0x%X wanted=0x%X", propName,
-         (unsigned long long)inst, (unsigned long long)prop, flags, wanted);
+    const uint32_t wanted = enabled ? (flags | 0x10u) : (flags & ~0x10u);
     if (wanted == flags)
         return;
 
@@ -581,7 +642,7 @@ ScopedScriptable::ScopedScriptable(lua_State* L, int udIndex, const char* propNa
     OriginalFlags = flags;
     Applied = true;
 
-    if (propIt->second)
+    if (enabled)
     {
         constexpr int BinaryStringType = 30;
         constexpr int SharedStringType = 63;
@@ -626,42 +687,21 @@ ScopedScriptable::~ScopedScriptable() noexcept
 
 bool try_push_overridden_property(lua_State* L, int udIndex, const char* propName)
 {
-    if (scriptable_overrides.empty() || !L || !lua_isuserdata(L, udIndex) || !propName || !propName[0])
+    if (!L || !lua_isuserdata(L, udIndex) || !propName || !propName[0])
+        return false;
+
+    bool enabled = false;
+    if (!fetch_scriptable_override(L, udIndex, propName, enabled) || !enabled)
         return false;
 
     if (lua_objlen(L, udIndex) < sizeof(uintptr_t))
         return false;
-    const uintptr_t fastInst = seh_read_ptr(reinterpret_cast<uintptr_t>(lua_touserdata(L, udIndex)));
-    if (!fastInst)
-        return false;
-    auto instIt = scriptable_overrides.find(fastInst);
-    if (instIt == scriptable_overrides.end() || instIt->second.empty())
+    const uintptr_t inst = seh_read_ptr(reinterpret_cast<uintptr_t>(lua_touserdata(L, udIndex)));
+    if (!inst)
         return false;
 
-    uintptr_t inst = 0;
-    uintptr_t prop = 0;
-    if (udIndex == 1 && lua_isstring(L, 2))
-    {
-        if (!resolve_property(L, inst, prop) || !inst || !prop)
-            return false;
-    }
-    else
-    {
-        inst = fastInst;
-        prop = get_instance_prop_by_name(L, inst, propName);
-        if (!prop)
-            return false;
-    }
-
-    if (inst != fastInst)
-    {
-        instIt = scriptable_overrides.find(inst);
-        if (instIt == scriptable_overrides.end())
-            return false;
-    }
-
-    auto propIt = instIt->second.find(prop);
-    if (propIt == instIt->second.end() || !propIt->second)
+    const uintptr_t prop = get_instance_prop_by_name(L, inst, propName);
+    if (!prop)
         return false;
 
     const int propType = get_property_type(prop);
@@ -1033,11 +1073,36 @@ bool push_property_value_direct(lua_State* L, uintptr_t instance, uintptr_t prop
     return push_property_value_direct_impl(L, getset, inst, getter_addr, prop_type);
 }
 
+static bool is_property_readable(lua_State* L, int idx, const char* name)
+{
+    const int top = lua_gettop(L);
+    lua_pushcfunction(L, protected_getfield, ("isscriptable_check"));
+    lua_pushvalue(L, idx);
+    lua_pushstring(L, name);
+    const int status = lua_pcall(L, 2, 1, 0);
+    const bool readable = status == LUA_OK && !lua_isnil(L, -1);
+    lua_settop(L, top);
+    return readable;
+}
+
 int isscriptable(lua_State* L)
 {
 
     luaL_checktype(L, 1, LUA_TUSERDATA);
     const char* prop_name = luaL_checkstring(L, 2);
+
+    bool overridden = false;
+    if (fetch_scriptable_override(L, 1, prop_name, overridden))
+    {
+        lua_pushboolean(L, overridden ? 1 : 0);
+        return 1;
+    }
+
+    if (is_property_readable(L, 1, prop_name))
+    {
+        lua_pushboolean(L, true);
+        return 1;
+    }
 
     uintptr_t inst = 0, prop = 0;
     if (!resolve_property(L, inst, prop) || !prop)
@@ -1046,18 +1111,7 @@ int isscriptable(lua_State* L)
         return 1;
     }
 
-    auto instIt = scriptable_overrides.find(inst);
-    if (instIt != scriptable_overrides.end())
-    {
-        auto propIt = instIt->second.find(prop);
-        if (propIt != instIt->second.end())
-        {
-            lua_pushboolean(L, propIt->second);
-            return 1;
-        }
-    }
-
-    lua_pushboolean(L, read_scriptable_flag(prop));
+    lua_pushboolean(L, read_scriptable_flag(prop) ? 1 : 0);
     return 1;
 }
 
@@ -1068,32 +1122,29 @@ int setscriptable(lua_State* L)
     const char* prop_name = luaL_checkstring(L, 2);
     luaL_checktype(L, 3, LUA_TBOOLEAN);
 
-    uintptr_t inst = 0, prop = 0;
-    if (!resolve_property(L, inst, prop) || !prop)
+    bool wasScriptable = false;
+    if (!fetch_scriptable_override(L, 1, prop_name, wasScriptable))
     {
-        lua_pushboolean(L, false);
-        return 1;
-    }
-
-    bool wasScriptable = read_scriptable_flag(prop);
-    auto instIt = scriptable_overrides.find(inst);
-    if (instIt != scriptable_overrides.end())
-    {
-        auto propIt = instIt->second.find(prop);
-        if (propIt != instIt->second.end())
+        if (is_property_readable(L, 1, prop_name))
         {
-            wasScriptable = propIt->second;
+            wasScriptable = true;
+        }
+        else
+        {
+            uintptr_t inst = 0, prop = 0;
+            if (resolve_property(L, inst, prop) && prop)
+                wasScriptable = read_scriptable_flag(prop);
         }
     }
 
     bool state = lua_toboolean(L, 3) != 0;
-    scriptable_overrides[inst][prop] = state;
+    store_scriptable_override(L, 1, prop_name, state);
 
     const char* tn = luaL_typename(L, 1);
     if (tn && std::strcmp(tn, ("Instance")) != 0)
         EnsureExtraIndexHook(L, 1);
 
-    lua_pushboolean(L, wasScriptable);
+    lua_pushboolean(L, wasScriptable ? 1 : 0);
     return 1;
 }
 
