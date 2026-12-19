@@ -468,8 +468,8 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         cfg.OversampleV = 2;
         cfg.PixelSnapH = true;
         cfg.RasterizerMultiply = 1.15f;
-        window_title_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 18.5f * dpi_scale,
-                                                         &cfg, ui_ranges);
+        window_title_font =
+            io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 18.5f * dpi_scale, &cfg, ui_ranges);
     }
     ImFont* window_ui_font = nullptr;
     if (font_exists("C:\\Windows\\Fonts\\segoeui.ttf"))
@@ -479,8 +479,8 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         cfg.OversampleV = 2;
         cfg.PixelSnapH = true;
         cfg.RasterizerMultiply = 1.12f;
-        window_ui_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16.5f * dpi_scale,
-                                                      &cfg, ui_ranges);
+        window_ui_font =
+            io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16.5f * dpi_scale, &cfg, ui_ranges);
     }
     ImFont* window_mono_font = nullptr;
     if (font_exists("C:\\Windows\\Fonts\\consola.ttf"))
@@ -489,8 +489,8 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         cfg.OversampleH = 3;
         cfg.OversampleV = 2;
         cfg.PixelSnapH = true;
-        window_mono_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 16.0f * dpi_scale,
-                                                        &cfg, ui_ranges);
+        window_mono_font =
+            io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 16.0f * dpi_scale, &cfg, ui_ranges);
     }
     (void)window_title_font;
     (void)window_ui_font;
@@ -791,8 +791,7 @@ __forceinline bool caller_is_overlay()
 // steps and keystrokes land in ImGui and never reach the game.
 __forceinline bool tool_only_input_mode()
 {
-    return !module::core::graphics::c_graphics::show_ui &&
-           module::core::graphics::ui::c_ui::has_persistent_overlay();
+    return !module::core::graphics::c_graphics::show_ui && module::core::graphics::ui::c_ui::has_persistent_overlay();
 }
 
 __forceinline bool is_mouse_vk(int vk)
@@ -825,9 +824,8 @@ UINT WINAPI hk_get_raw_input_data(HRAWINPUT raw_input, UINT command, LPVOID data
         // Roblox so WASD works, while mouse raw input stays with the overlay gizmo.
         if (tool_only_input_mode() && data)
         {
-            const UINT result = org_get_raw_input_data
-                                    ? org_get_raw_input_data(raw_input, command, data, size, header_size)
-                                    : 0;
+            const UINT result =
+                org_get_raw_input_data ? org_get_raw_input_data(raw_input, command, data, size, header_size) : 0;
             if (result != 0 && result != static_cast<UINT>(-1))
             {
                 bool mouse = false;
