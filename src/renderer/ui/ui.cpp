@@ -498,9 +498,9 @@ int module::core::graphics::ui::c_ui::tab_counter = 0;
 int module::core::graphics::ui::c_ui::current_script = 0;
 float module::core::graphics::ui::c_ui::ui_alpha = 0.0f;
 
-static const char* script_labels[] = {"infinite_yield.lua",  "unc_check.lua", "vuln_test.lua",   "unnamed_esp.lua",
-                                      "myriad.lua",          "sunc.lua",      "cobalt.lua",      "dex.lua",
-                                      "executor_tester.lua", "debunc.lua",    "thoroughtest.lua"};
+static const char* script_labels[] = {"Infinite Yield.lua",  "UNC Check.lua", "Vuln Test.lua",   "Unnamed ESP.lua",
+                                      "Myriad.lua",          "sUNC.lua",      "Cobalt.lua",      "Dex.lua",
+                                      "Executor Tester.lua", "debUNC.lua",    "Thoroughtest.lua"};
 
 static const char* script_sources[] = {
     ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source\"))()"),
@@ -521,6 +521,35 @@ static const char* script_sources[] = {
      "Hi\"))()"),
     ("loadstring(game:HttpGet(\"https://github.com/alyssagithub/debUNC/raw/main/debUNC.luau\"))()"),
     ("loadstring(game:HttpGet(\"https://thoroughtest.lol/script\"))()")};
+
+namespace
+{
+void seed_builtin_script(const std::filesystem::path& folder, const char* name, const char* source)
+{
+    if (!name || !name[0] || !source)
+        return;
+    std::error_code ec;
+    const std::filesystem::path path = folder / name;
+    if (std::filesystem::exists(path, ec) && !ec)
+        return;
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return;
+    out << source << '\n';
+}
+} // namespace
+
+void module::core::graphics::ui::ensure_builtin_scripts()
+{
+    if (Shared::scripts_folder.empty())
+        return;
+    std::error_code ec;
+    std::filesystem::create_directories(Shared::scripts_folder, ec);
+    if (ec)
+        return;
+    for (int i = 0; i < IM_ARRAYSIZE(script_labels) && i < IM_ARRAYSIZE(script_sources); ++i)
+        seed_builtin_script(Shared::scripts_folder, script_labels[i], script_sources[i]);
+}
 
 namespace
 {
@@ -2572,30 +2601,40 @@ struct explorer_entry_t
     std::string name;
     std::string source;
     std::filesystem::path disk_path;
+    bool from_scripts = false;
 };
 
 std::vector<explorer_entry_t> collect_explorer_scripts()
 {
     std::vector<explorer_entry_t> out;
-    if (!Shared::workspace_folder.empty())
+    auto scan_folder = [&](const std::filesystem::path& folder, bool from_scripts)
     {
+        if (folder.empty())
+            return;
         std::error_code ec;
-        if (std::filesystem::exists(Shared::workspace_folder, ec))
+        if (!std::filesystem::exists(folder, ec) || ec)
+            return;
+        std::vector<explorer_entry_t> local;
+        for (const auto& entry : std::filesystem::directory_iterator(folder, ec))
         {
-            for (const auto& entry : std::filesystem::directory_iterator(Shared::workspace_folder, ec))
-            {
-                if (!entry.is_regular_file(ec))
-                    continue;
-                std::string ext = entry.path().extension().string();
-                std::transform(ext.begin(), ext.end(), ext.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (ext == ".lua" || ext == ".luau")
-                    out.push_back({entry.path().filename().string(), {}, entry.path()});
-            }
+            if (ec)
+                break;
+            std::error_code entry_ec;
+            if (!entry.is_regular_file(entry_ec) || entry_ec)
+                continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (ext != ".lua" && ext != ".luau" && !(from_scripts && ext == ".txt"))
+                continue;
+            local.push_back({entry.path().filename().string(), {}, entry.path(), from_scripts});
         }
-    }
-    for (int i = 0; i < IM_ARRAYSIZE(script_labels); ++i)
-        out.push_back({script_labels[i], script_sources[i], {}});
+        std::sort(local.begin(), local.end(),
+                  [](const explorer_entry_t& a, const explorer_entry_t& b) { return a.name < b.name; });
+        out.insert(out.end(), local.begin(), local.end());
+    };
+    scan_folder(Shared::workspace_folder, false);
+    scan_folder(Shared::scripts_folder, true);
     return out;
 }
 
@@ -3318,7 +3357,7 @@ void module::core::graphics::ui::c_ui::draw()
     static auto last_scan = std::chrono::steady_clock::time_point{};
 
     const auto now = std::chrono::steady_clock::now();
-    if (cached_scripts.empty() || now - last_scan > std::chrono::seconds(2))
+    if (cached_scripts.empty() || now - last_scan > std::chrono::seconds(1))
     {
         cached_scripts = collect_explorer_scripts();
         last_scan = now;
@@ -5755,13 +5794,13 @@ void module::core::graphics::ui::c_ui::draw()
                 PopStyleVar();
 
                 std::vector<const explorer_entry_t*> workspace_entries;
-                std::vector<const explorer_entry_t*> builtin_entries;
+                std::vector<const explorer_entry_t*> scripts_entries;
                 for (const auto& entry : cached_scripts)
                 {
                     if (!contains_icase(entry.name, explorer_filter))
                         continue;
-                    if (entry.disk_path.empty())
-                        builtin_entries.push_back(&entry);
+                    if (entry.from_scripts)
+                        scripts_entries.push_back(&entry);
                     else
                         workspace_entries.push_back(&entry);
                 }
@@ -5916,16 +5955,16 @@ void module::core::graphics::ui::c_ui::draw()
                     }
                     y += 6.0f * scale;
 
-                    section_header("##sec_scripts", "Scripts", static_cast<int>(builtin_entries.size()), &scripts_open);
+                    section_header("##sec_scripts", "Scripts", static_cast<int>(scripts_entries.size()), &scripts_open);
                     if (scripts_open)
                     {
-                        if (builtin_entries.empty())
-                            empty_hint("No matches");
-                        for (size_t i = 0; i < builtin_entries.size(); ++i)
+                        if (scripts_entries.empty())
+                            empty_hint("No scripts found");
+                        for (size_t i = 0; i < scripts_entries.size(); ++i)
                         {
                             char id[32];
                             snprintf(id, sizeof(id), "##side_script_%zu", i);
-                            entry_row(*builtin_entries[i], id);
+                            entry_row(*scripts_entries[i], id);
                         }
                     }
 

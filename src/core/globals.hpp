@@ -67,6 +67,7 @@ inline std::queue<std::function<void()>> YieldQueue;
 inline std::mutex YieldQueueMutex;
 
 inline std::filesystem::path workspace_folder;
+inline std::filesystem::path scripts_folder;
 inline std::filesystem::path autoexecute_folder;
 inline std::unordered_set<Closure*> ExecutorClosures;
 inline std::shared_mutex ExecutorClosuresMutex;

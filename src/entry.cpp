@@ -105,30 +105,35 @@ void MainThread(HMODULE hModule)
     }
 
     Updater::StartBackgroundCheck();
-    // Workspace lives next to Module.dll (saved games, scripts and settings).
-    // Fall back to %APPDATA%\Orion\workspace if the module path is unknown.
+    // Shared data lives in %LOCALAPPDATA%\Roblox\Versions\Orion, next to the
+    // Roblox version-* folders, so Workspace, Scripts and settings survive
+    // Roblox updates. Fall back to %LOCALAPPDATA%\Roblox\Versions\Orion when
+    // the module path is unknown.
+    std::filesystem::path orionRoot;
     wchar_t modulePath[MAX_PATH] = {};
     if (GetModuleFileNameW(hModule, modulePath, MAX_PATH) > 0)
     {
-        std::filesystem::path moduleDir = std::filesystem::path(modulePath).parent_path();
-        if (!moduleDir.empty())
-            Shared::workspace_folder = moduleDir / ModuleInfo::WorkspaceSubdir;
+        const std::filesystem::path moduleDir = std::filesystem::path(modulePath).parent_path();
+        if (!moduleDir.empty() && !moduleDir.parent_path().empty())
+            orionRoot = moduleDir.parent_path() / ModuleInfo::ExecutorName;
     }
-    if (Shared::workspace_folder.empty())
+    if (orionRoot.empty())
     {
-        char appdata[MAX_PATH] = {};
-        if (GetEnvironmentVariableA(("APPDATA"), appdata, MAX_PATH) && appdata[0] != '\0')
-            Shared::workspace_folder =
-                std::filesystem::path(appdata) / ModuleInfo::ExecutorName / ModuleInfo::WorkspaceSubdir;
+        char localAppData[MAX_PATH] = {};
+        if (GetEnvironmentVariableA(("LOCALAPPDATA"), localAppData, MAX_PATH) && localAppData[0] != '\0')
+            orionRoot = std::filesystem::path(localAppData) / "Roblox" / "Versions" / ModuleInfo::ExecutorName;
         else
-            Shared::workspace_folder = std::filesystem::path(ModuleInfo::WorkspaceSubdir);
+            orionRoot = std::filesystem::path(ModuleInfo::ExecutorName);
     }
+    Shared::workspace_folder = orionRoot / "Workspace";
+    Shared::scripts_folder = orionRoot / "Scripts";
 
     {
         std::error_code ec;
-        if (!std::filesystem::exists(Shared::workspace_folder, ec))
-            std::filesystem::create_directories(Shared::workspace_folder, ec);
+        std::filesystem::create_directories(Shared::workspace_folder, ec);
+        std::filesystem::create_directories(Shared::scripts_folder, ec);
     }
+    module::core::graphics::ui::ensure_builtin_scripts();
 
     AutoExec::Initialize();
 
