@@ -1,5 +1,6 @@
 #include "renderer/ui/ui.hpp"
 
+#include "client/env/hooks/hooks.hpp"
 #include "client/env/libs/drawing/drawing.hpp"
 #include "core/autoexec/autoexec.hpp"
 #include "core/diagnostics/log.hpp"
@@ -3897,7 +3898,7 @@ void module::core::graphics::ui::c_ui::draw()
                 static int settings_section = 0;
                 static bool settings_reset_scroll = false;
                 static const char* kSettingsTabs[] = {"Interface", "Performance", "SaveInstance", "Auto-Exec",
-                                                      "Libraries", "Emulator",    "Updates"};
+                                                      "Libraries", "Emulator",    "Updates",      "Blocklist"};
                 static const char* kSettingsSubtitles[] = {
                     "Overlay, keybind and diagnostic options",
                     "FPS cap, AFK rendering and server tools",
@@ -3906,6 +3907,7 @@ void module::core::graphics::ui::c_ui::draw()
                     "Runtime library toggles",
                     "Emulator flags, console and HWID profile",
                     "Module updates and unloading",
+                    "Choose which APIs and services are blocked for scripts",
                 };
                 constexpr int kSettingsTabCount = static_cast<int>(sizeof(kSettingsTabs) / sizeof(kSettingsTabs[0]));
                 const float settings_nav_w = 170.0f * scale;
@@ -4972,6 +4974,120 @@ void module::core::graphics::ui::c_ui::draw()
                             row_text("Unload module", "Detach and exit process", ry);
 
                             y = top + rows * row_h + 8.0f * scale;
+                        }
+                    }
+
+                    if (settings_section == 7)
+                    {
+                        // BLOCKLIST
+                        section_label("BLOCKLIST");
+                        {
+                            static char blocklist_filter[128] = {};
+
+                            const float info_h = 64.0f * scale;
+                            const float top = y;
+                            card(info_h);
+                            sdl->AddText(ImVec2(x + card_pad, top + 14.0f * scale), kTextPrimary, "API blocklist");
+                            sdl->AddText(ImVec2(x + card_pad, top + 35.0f * scale), kTextMuted,
+                                         "Toggle what executor scripts are blocked from using. Changes apply "
+                                         "immediately and persist in blocklist.json.");
+                            y = top + info_h + 8.0f * scale;
+
+                            {
+                                const float search_h = 38.0f * scale;
+                                SetCursorScreenPos(ImVec2(x, y));
+                                PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
+                                PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0f * scale, 8.0f * scale));
+                                PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
+                                PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
+                                PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                                PushStyleColor(ImGuiCol_Text, ImVec4(0.941f, 0.945f, 0.957f, 1.0f));
+                                PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.56f, 0.58f, 0.62f, 1.0f));
+                                SetNextItemWidth(w);
+                                InputTextWithHint("##blocklist_search", "Search functions and services...",
+                                                  blocklist_filter, sizeof(blocklist_filter));
+                                PopStyleColor(5);
+                                PopStyleVar(2);
+                                y += search_h + 8.0f * scale;
+                            }
+
+                            const auto draw_group =
+                                [&](const char* title, const std::vector<const char*>& names, bool services)
+                            {
+                                if (names.empty())
+                                    return;
+                                const float compact_row_h = 32.0f * scale;
+                                const float group_head_h = 42.0f * scale;
+
+                                std::vector<std::pair<size_t, const char*>> shown;
+                                for (size_t i = 0; i < names.size(); ++i)
+                                    if (contains_icase(std::string(names[i]), blocklist_filter))
+                                        shown.push_back({i, names[i]});
+
+                                const float group_top = y;
+                                if (shown.empty())
+                                {
+                                    const float empty_h = group_head_h + 34.0f * scale;
+                                    card(empty_h);
+                                    char heading[96];
+                                    snprintf(heading, sizeof(heading), "%s  (0 matches)", title);
+                                    sdl->AddText(ImVec2(x + card_pad, group_top + 13.0f * scale), kTextPrimary,
+                                                 heading);
+                                    sdl->AddText(ImVec2(x + card_pad, group_top + group_head_h + 4.0f * scale),
+                                                 kTextMuted, "No matches");
+                                    y = group_top + empty_h + 8.0f * scale;
+                                    return;
+                                }
+
+                                int active = 0;
+                                for (const auto& entry : shown)
+                                {
+                                    const bool blocked = services ? BlockList::IsServiceBlocked(entry.second)
+                                                                  : BlockList::IsFunctionBlocked(entry.second);
+                                    if (blocked)
+                                        ++active;
+                                }
+
+                                char heading[160];
+                                if (blocklist_filter[0])
+                                    snprintf(heading, sizeof(heading), "%s  (%d/%zu blocked, %zu shown)", title, active,
+                                             shown.size(), names.size());
+                                else
+                                    snprintf(heading, sizeof(heading), "%s  (%d/%zu blocked)", title, active,
+                                             names.size());
+                                const float group_h = group_head_h + shown.size() * compact_row_h + 6.0f * scale;
+                                card(group_h);
+                                sdl->AddText(ImVec2(x + card_pad, group_top + 13.0f * scale), kTextPrimary, heading);
+
+                                float gy = group_top + group_head_h;
+                                for (size_t row = 0; row < shown.size(); ++row)
+                                {
+                                    const size_t original_index = shown[row].first;
+                                    const char* name = shown[row].second;
+                                    bool blocked = services ? BlockList::IsServiceBlocked(name)
+                                                            : BlockList::IsFunctionBlocked(name);
+                                    char id[64];
+                                    snprintf(id, sizeof(id), "##blk_%s_%zu", services ? "svc" : "fn", original_index);
+                                    SetCursorScreenPos(
+                                        ImVec2(x + w - card_pad - toggle_w, gy + (compact_row_h - toggle_h) * 0.5f));
+                                    if (draw_toggle(id, &blocked, scale))
+                                    {
+                                        if (services)
+                                            BlockList::SetServiceBlocked(name, blocked);
+                                        else
+                                            BlockList::SetFunctionBlocked(name, blocked);
+                                    }
+                                    sdl->AddText(ImVec2(x + card_pad, gy + (compact_row_h - GetFontSize()) * 0.5f),
+                                                 blocked ? kTextPrimary : kTextMuted, name);
+                                    if (row + 1 < shown.size())
+                                        sep(gy + compact_row_h);
+                                    gy += compact_row_h;
+                                }
+                                y = group_top + group_h + 8.0f * scale;
+                            };
+
+                            draw_group("SERVICES", BlockList::Services(), true);
+                            draw_group("FUNCTIONS", BlockList::Functions(), false);
                         }
                     }
 

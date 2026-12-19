@@ -11,8 +11,14 @@
 #include <lapi.h>
 #include <ldebug.h>
 #include <lgc.h>
+#include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <set>
 #include <shared_mutex>
 #include <string>
 #include <string_view>
@@ -24,10 +30,16 @@ lua_CFunction original_newindex = nullptr;
 lua_CFunction original_namecall = nullptr;
 static const char g_NativeInstanceIndexKey = 0;
 
-static const std::unordered_set<std::string_view> blocked_funcs = {
+static const std::vector<const char*> blocked_func_names = {
     //   "Load", dude, it isnt malicious
     "OpenScreenshotsFolder",
     "OpenVideosFolder",
+    "ListFilesInFolderAsync",
+    "OpenFileInWebBrowser",
+    "OpenFolder",
+    "RevealFileInFolder",
+    "SendInternalAsync",
+    "SendAsync",
     "AddCoreScriptLocal",
     "SaveScriptProfilingData",
     "GetRobuxBalance",
@@ -170,12 +182,150 @@ static const std::unordered_set<std::string_view> blocked_funcs = {
     //   "PromptImportFiles", doesnt exist
     // "UninstallPlugin", x2
 };
+static const std::unordered_set<std::string_view> blocked_funcs(blocked_func_names.begin(), blocked_func_names.end());
 
-static const std::unordered_set<std::string_view> blocked_services = {
+static const std::vector<const char*> blocked_service_names = {
     "BrowserService",      "ScriptContext",  "ScriptProfilerService", "MicroProfilerService", "TestService",
     "StudioService",       "AccountService", "MessageBusService",     "OpenCloudService",     "HttpRbxApiService",
-    "AvatarEditorService", "CaptureService", "LinkingService", // wheres PaymentsProtocol
+    "AvatarEditorService", "CaptureService", "LinkingService",        "FileManagerService", // wheres PaymentsProtocol
+    "TextChatService",
 };
+static const std::unordered_set<std::string_view> blocked_services(blocked_service_names.begin(),
+                                                                   blocked_service_names.end());
+
+namespace
+{
+std::shared_mutex g_blockListMutex;
+std::set<std::string, std::less<>> g_disabled_funcs;
+std::set<std::string, std::less<>> g_disabled_services;
+
+std::filesystem::path BlockListConfigPath()
+{
+    if (!Shared::workspace_folder.empty())
+        return Shared::workspace_folder.parent_path() / "blocklist.json";
+    return {};
+}
+
+void SaveBlockListConfigLocked()
+{
+    const auto path = BlockListConfigPath();
+    if (path.empty())
+        return;
+    try
+    {
+        nlohmann::json root;
+        root["disabled_functions"] = nlohmann::json::array();
+        for (const auto& name : g_disabled_funcs)
+            root["disabled_functions"].push_back(name);
+        root["disabled_services"] = nlohmann::json::array();
+        for (const auto& name : g_disabled_services)
+            root["disabled_services"].push_back(name);
+
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        if (out)
+            out << root.dump(2);
+    }
+    catch (...)
+    {
+    }
+}
+
+void LoadBlockListConfig()
+{
+    std::unique_lock<std::shared_mutex> lock(g_blockListMutex);
+    g_disabled_funcs.clear();
+    g_disabled_services.clear();
+
+    const auto path = BlockListConfigPath();
+    if (path.empty())
+        return;
+    try
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (!in)
+            return;
+        const auto root = nlohmann::json::parse(in);
+        const auto load = [](const nlohmann::json& value, std::set<std::string, std::less<>>& target)
+        {
+            if (!value.is_array())
+                return;
+            for (const auto& item : value)
+                if (item.is_string())
+                    target.insert(item.get<std::string>());
+        };
+        if (root.contains("disabled_functions"))
+            load(root["disabled_functions"], g_disabled_funcs);
+        if (root.contains("disabled_services"))
+            load(root["disabled_services"], g_disabled_services);
+    }
+    catch (...)
+    {
+    }
+}
+
+bool IsBlockedFunction(std::string_view name)
+{
+    if (blocked_funcs.find(name) == blocked_funcs.end())
+        return false;
+    std::shared_lock<std::shared_mutex> lock(g_blockListMutex);
+    return g_disabled_funcs.find(name) == g_disabled_funcs.end();
+}
+
+bool IsBlockedService(std::string_view name)
+{
+    if (blocked_services.find(name) == blocked_services.end())
+        return false;
+    std::shared_lock<std::shared_mutex> lock(g_blockListMutex);
+    return g_disabled_services.find(name) == g_disabled_services.end();
+}
+} // namespace
+
+namespace BlockList
+{
+const std::vector<const char*>& Functions()
+{
+    return blocked_func_names;
+}
+
+const std::vector<const char*>& Services()
+{
+    return blocked_service_names;
+}
+
+bool IsFunctionBlocked(std::string_view name)
+{
+    return IsBlockedFunction(name);
+}
+
+bool IsServiceBlocked(std::string_view name)
+{
+    return IsBlockedService(name);
+}
+
+void SetFunctionBlocked(std::string_view name, bool blocked)
+{
+    if (blocked_funcs.find(name) == blocked_funcs.end())
+        return;
+    std::unique_lock<std::shared_mutex> lock(g_blockListMutex);
+    const std::string key(name);
+    const bool changed = blocked ? g_disabled_funcs.erase(key) > 0 : g_disabled_funcs.insert(key).second;
+    if (changed)
+        SaveBlockListConfigLocked();
+}
+
+void SetServiceBlocked(std::string_view name, bool blocked)
+{
+    if (blocked_services.find(name) == blocked_services.end())
+        return;
+    std::unique_lock<std::shared_mutex> lock(g_blockListMutex);
+    const std::string key(name);
+    const bool changed = blocked ? g_disabled_services.erase(key) > 0 : g_disabled_services.insert(key).second;
+    if (changed)
+        SaveBlockListConfigLocked();
+}
+} // namespace BlockList
 
 static inline std::string_view sanitize_key_view(const char* str, size_t len, std::string& scratch)
 {
@@ -662,9 +812,14 @@ int index_hook(lua_State* L)
     if (key.empty())
         return original_index(L);
 
-    if (blocked_funcs.find(key) != blocked_funcs.end())
+    if (IsBlockedFunction(key))
     {
         luaL_error(L, "attempt to access blocked function '%.*s'", static_cast<int>(key.size()), key.data());
+        return 0;
+    }
+    if (IsBlockedService(key))
+    {
+        luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(key.size()), key.data());
         return 0;
     }
 
@@ -808,13 +963,31 @@ int namecall_hook(lua_State* L)
 
     if (executorState)
     {
-        if (blocked_services.find(key) != blocked_services.end())
+        if (key == "GetService" || key == "FindService")
+        {
+            if (lua_isstring(L, 2))
+            {
+                size_t serviceLen = 0;
+                const char* serviceName = lua_tolstring(L, 2, &serviceLen);
+                std::string serviceScratch;
+                const std::string_view serviceKey =
+                    serviceName ? sanitize_key_view(serviceName, serviceLen, serviceScratch) : std::string_view{};
+                if (IsBlockedService(serviceKey))
+                {
+                    luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(serviceKey.size()),
+                               serviceKey.data());
+                    return 0;
+                }
+            }
+        }
+
+        if (IsBlockedService(key))
         {
             luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(key.size()), key.data());
             return 0;
         }
 
-        if (blocked_funcs.find(key) != blocked_funcs.end())
+        if (IsBlockedFunction(key))
         {
             luaL_error(L, "attempt to access blocked function '%.*s'", static_cast<int>(key.size()), key.data());
             return 0;
@@ -978,6 +1151,7 @@ bool IsInstanceMetamethodFunction(lua_CFunction function)
 
 void initialize_hooks(lua_State* L)
 {
+    LoadBlockListConfig();
     int original_top = lua_gettop(L);
 
     lua_getglobal(L, "game");
