@@ -2,7 +2,7 @@
 
 version-c1f9d027352b4852 supported (thanks again again to angek0870 :3)
 
-credit : nil(nildadev), 27km(32mms), vinyx(rqxcq), angek(angek0870), skidding hq server and etc
+credit : nil(nildadev), 27km(32mms), vinyx(rqxcq), angek(angek0870), Liveplayer19(liveplayer19_yt) and skidding hq server and etc and more and more
 
 ## Requirements
 
