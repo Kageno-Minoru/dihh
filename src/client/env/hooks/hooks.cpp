@@ -40,6 +40,7 @@ static const std::vector<const char*> blocked_func_names = {
     "RevealFileInFolder",
     "SendInternalAsync",
     "SendAsync",
+    "PromptJoinAsync",
     "AddCoreScriptLocal",
     "SaveScriptProfilingData",
     "GetRobuxBalance",
