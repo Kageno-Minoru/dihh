@@ -262,7 +262,7 @@ namespace DataModel
 const uintptr_t Children = 0x70;
 const uintptr_t InstanceSubobject = 0x1F0;
 const uintptr_t PlaceId = 0x1A8;
-const uintptr_t FakeDataModelToDataModel = 0x1F8;
+const uintptr_t FakeDataModelToDataModel = 0x1F0;
 const uintptr_t FakeDataModelPointer = REBASE(0x940D250);
 const uintptr_t InParallelPhase = 0x58D;
 } // namespace DataModel
