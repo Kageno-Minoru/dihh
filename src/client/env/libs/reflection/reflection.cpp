@@ -129,8 +129,7 @@ static const char* decode_interned_name(uintptr_t namePtr)
     size_t size = 0;
     size_t capacity = 0;
     if (can_read(namePtr + 0x10, sizeof(size_t) * 2) && read_value(namePtr + 0x10, size) &&
-        read_value(namePtr + 0x18, capacity) && size > 0 && size < 4096 && capacity >= size &&
-        capacity < 0x100000)
+        read_value(namePtr + 0x18, capacity) && size > 0 && size < 4096 && capacity >= size && capacity < 0x100000)
     {
         uintptr_t dataAddress = namePtr;
         if (capacity >= 16)
