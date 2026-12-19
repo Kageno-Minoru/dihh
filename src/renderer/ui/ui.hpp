@@ -323,6 +323,10 @@ class c_ui
     // Eased opacity of the main panel (0 hidden .. 1 fully visible), read by
     // the renderer to fade the whole overlay in and out.
     static float ui_alpha;
+    // Floating properties/script windows are independent of the main panel:
+    // they stay alive while the internal UI is hidden.
+    static bool has_persistent_overlay();
+    static bool floating_window_focused();
 
     static void fire_callback_void(int ref);
     static void fire_callback_bool(int ref, bool val);

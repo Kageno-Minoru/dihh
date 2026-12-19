@@ -14,6 +14,7 @@
 #include <tlhelp32.h>
 #include <wincodec.h>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
@@ -457,6 +458,44 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     if (font_exists("C:\\Windows\\Fonts\\segoeui.ttf"))
         system_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", font_size, &main_cfg, ui_ranges);
 
+    // Larger fonts used by the floating Properties and script viewer windows.
+    // Appended after the existing fonts so all existing indices stay stable.
+    ImFont* window_title_font = nullptr;
+    if (font_exists("C:\\Windows\\Fonts\\segoeuib.ttf"))
+    {
+        ImFontConfig cfg;
+        cfg.OversampleH = 3;
+        cfg.OversampleV = 2;
+        cfg.PixelSnapH = true;
+        cfg.RasterizerMultiply = 1.15f;
+        window_title_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 18.5f * dpi_scale,
+                                                         &cfg, ui_ranges);
+    }
+    ImFont* window_ui_font = nullptr;
+    if (font_exists("C:\\Windows\\Fonts\\segoeui.ttf"))
+    {
+        ImFontConfig cfg;
+        cfg.OversampleH = 3;
+        cfg.OversampleV = 2;
+        cfg.PixelSnapH = true;
+        cfg.RasterizerMultiply = 1.12f;
+        window_ui_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16.5f * dpi_scale,
+                                                      &cfg, ui_ranges);
+    }
+    ImFont* window_mono_font = nullptr;
+    if (font_exists("C:\\Windows\\Fonts\\consola.ttf"))
+    {
+        ImFontConfig cfg;
+        cfg.OversampleH = 3;
+        cfg.OversampleV = 2;
+        cfg.PixelSnapH = true;
+        window_mono_font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 16.0f * dpi_scale,
+                                                        &cfg, ui_ranges);
+    }
+    (void)window_title_font;
+    (void)window_ui_font;
+    (void)window_mono_font;
+
     io.Fonts->Build();
 
     // Hook the standard Drawing library up to the renderer. Drawing objects
@@ -555,6 +594,9 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     colors[ImGuiCol_TableRowBgAlt] = ImVec4(1.00f, 1.00f, 1.00f, 0.03f);
     colors[ImGuiCol_TextSelectedBg] = ImVec4(1.00f, 1.00f, 1.00f, 0.16f);
     colors[ImGuiCol_DragDropTarget] = ImVec4(0.95f, 0.95f, 0.96f, 0.90f);
+    // The internal UI never docks windows; hide the blue docking preview overlay.
+    colors[ImGuiCol_DockingPreview] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
     colors[ImGuiCol_NavHighlight] = ImVec4(1.00f, 1.00f, 1.00f, 0.24f);
     colors[ImGuiCol_NavWindowingHighlight] = ImVec4(1.00f, 1.00f, 1.00f, 0.70f);
     colors[ImGuiCol_NavWindowingDimBg] = ImVec4(0.05f, 0.05f, 0.05f, 0.40f);
@@ -646,12 +688,20 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
     if (FeatureGates::InternalUI())
         ui::c_ui::draw_lua_ui();
 
-    // Sync focus transitions even when show_ui is toggled from inside ui.cpp (e.g. close/hide button).
-    static bool last_show_ui = false;
-    if (show_ui != last_show_ui && graphics->org_window_proc && graphics->window_handle)
+    // Cursor stays visible through the whole overlay lifetime (including persistent tool/script
+    // windows when the main UI is hidden). Roblox focus, however, is only taken away while the full
+    // internal UI is open: when it is closed, the game gets keyboard focus so WASD works.
+    const bool cursor_active = show_ui || ui::c_ui::has_persistent_overlay();
+    static bool last_cursor_active = false;
+    if (cursor_active != last_cursor_active)
     {
-        last_show_ui = show_ui;
-        set_overlay_cursor(show_ui);
+        last_cursor_active = cursor_active;
+        set_overlay_cursor(cursor_active);
+    }
+    static bool last_ui_capture = false;
+    if (show_ui != last_ui_capture && graphics->org_window_proc && graphics->window_handle)
+    {
+        last_ui_capture = show_ui;
         if (show_ui)
             CallWindowProc(graphics->org_window_proc, graphics->window_handle, WM_KILLFOCUS, 0, 0);
         else
@@ -674,6 +724,14 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
             // Notifications stay visible even while the main UI panel is
             // hidden/faded out.
             if (ImGui::IsNotificationDrawList(list))
+                continue;
+            // The Explorer drawer and floating script windows are independent
+            // of the main panel's fade.
+            const char* owner = list->_OwnerName ? list->_OwnerName : "";
+            if (std::strncmp(owner, "##Popup_", 8) == 0 || std::strncmp(owner, "##Tooltip_", 10) == 0 ||
+                std::strncmp(owner, "##Menu_", 7) == 0 || std::strncmp(owner, "##Foreground", 12) == 0 ||
+                std::strstr(owner, "###orion_script_") != nullptr ||
+                std::strstr(owner, "###orion_property_") != nullptr)
                 continue;
             for (int v = 0; v < list->VtxBuffer.Size; ++v)
             {
@@ -731,39 +789,153 @@ __forceinline bool caller_is_overlay()
 // directly, which bypasses WM_* messages entirely. While the overlay is up
 // these user32 hooks report "nothing pressed / no data" so clicks, wheel
 // steps and keystrokes land in ImGui and never reach the game.
+__forceinline bool tool_only_input_mode()
+{
+    return !module::core::graphics::c_graphics::show_ui &&
+           module::core::graphics::ui::c_ui::has_persistent_overlay();
+}
+
+__forceinline bool is_mouse_vk(int vk)
+{
+    return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
+}
+
+__forceinline bool imgui_mouse_hovered()
+{
+    return ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse;
+}
+
+__forceinline bool right_button_camera_active()
+{
+    return !imgui_mouse_hovered() && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+}
+
 UINT WINAPI hk_get_raw_input_data(HRAWINPUT raw_input, UINT command, LPVOID data, PUINT size, UINT header_size)
 {
-    if (module::core::graphics::c_graphics::show_ui && !caller_is_overlay())
+    if (!caller_is_overlay())
     {
-        if (size)
-            *size = 0;
-        return 0;
+        // Full UI open: the overlay captures everything.
+        if (module::core::graphics::c_graphics::show_ui)
+        {
+            if (size)
+                *size = 0;
+            return 0;
+        }
+        // Tool/script-only mode with the main UI hidden: keyboard raw input reaches
+        // Roblox so WASD works, while mouse raw input stays with the overlay gizmo.
+        if (tool_only_input_mode() && data)
+        {
+            const UINT result = org_get_raw_input_data
+                                    ? org_get_raw_input_data(raw_input, command, data, size, header_size)
+                                    : 0;
+            if (result != 0 && result != static_cast<UINT>(-1))
+            {
+                bool mouse = false;
+                bool allow_mouse = false;
+                if (command == RID_INPUT)
+                {
+                    const RAWINPUT* ri = reinterpret_cast<RAWINPUT*>(data);
+                    mouse = ri->header.dwType == RIM_TYPEMOUSE;
+                    if (mouse)
+                    {
+                        const USHORT flags = ri->data.mouse.usButtonFlags;
+                        const bool right_packet =
+                            (flags & (RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_UP)) != 0;
+                        allow_mouse = !imgui_mouse_hovered() && (right_packet || right_button_camera_active());
+                    }
+                }
+                else if (command == RID_HEADER)
+                {
+                    mouse = reinterpret_cast<RAWINPUTHEADER*>(data)->dwType == RIM_TYPEMOUSE;
+                    if (mouse)
+                        allow_mouse = right_button_camera_active();
+                }
+                if (mouse && !allow_mouse)
+                {
+                    if (size)
+                        *size = 0;
+                    return 0;
+                }
+            }
+            return result;
+        }
     }
     return org_get_raw_input_data ? org_get_raw_input_data(raw_input, command, data, size, header_size) : 0;
 }
 
 UINT WINAPI hk_get_raw_input_buffer(PRAWINPUT data, PUINT size, UINT header_size)
 {
-    if (module::core::graphics::c_graphics::show_ui && !caller_is_overlay())
+    if (!caller_is_overlay())
     {
-        if (size)
-            *size = 0;
-        return 0;
+        if (module::core::graphics::c_graphics::show_ui)
+        {
+            if (size)
+                *size = 0;
+            return 0;
+        }
+        if (tool_only_input_mode() && data && size)
+        {
+            const UINT count = org_get_raw_input_buffer ? org_get_raw_input_buffer(data, size, header_size) : 0;
+            if (count != 0 && count != static_cast<UINT>(-1))
+            {
+                BYTE* base = reinterpret_cast<BYTE*>(data);
+                const UINT total = *size;
+                UINT offset = 0;
+                UINT out_offset = 0;
+                UINT kept = 0;
+                for (UINT i = 0; i < count && offset + sizeof(RAWINPUTHEADER) <= total; ++i)
+                {
+                    RAWINPUT* item = reinterpret_cast<RAWINPUT*>(base + offset);
+                    const UINT item_size = item->header.dwSize;
+                    if (item_size < sizeof(RAWINPUTHEADER) || offset + item_size > total)
+                        break;
+                    bool keep = item->header.dwType != RIM_TYPEMOUSE;
+                    if (!keep)
+                    {
+                        const USHORT flags = item->data.mouse.usButtonFlags;
+                        const bool right_packet =
+                            (flags & (RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_UP)) != 0;
+                        keep = !imgui_mouse_hovered() && (right_packet || right_button_camera_active());
+                    }
+                    if (keep)
+                    {
+                        if (out_offset != offset)
+                            memmove(base + out_offset, base + offset, item_size);
+                        out_offset += item_size;
+                        ++kept;
+                    }
+                    offset += item_size;
+                }
+                *size = out_offset;
+                return kept;
+            }
+            return count;
+        }
     }
     return org_get_raw_input_buffer ? org_get_raw_input_buffer(data, size, header_size) : 0;
 }
 
 SHORT WINAPI hk_get_async_key_state(int vk)
 {
-    if (module::core::graphics::c_graphics::show_ui && !caller_is_overlay())
-        return 0;
+    if (!caller_is_overlay())
+    {
+        if (module::core::graphics::c_graphics::show_ui)
+            return 0;
+        if (tool_only_input_mode() && is_mouse_vk(vk) && (vk != VK_RBUTTON || imgui_mouse_hovered()))
+            return 0;
+    }
     return org_get_async_key_state ? org_get_async_key_state(vk) : 0;
 }
 
 SHORT WINAPI hk_get_key_state(int vk)
 {
-    if (module::core::graphics::c_graphics::show_ui && !caller_is_overlay())
-        return 0;
+    if (!caller_is_overlay())
+    {
+        if (module::core::graphics::c_graphics::show_ui)
+            return 0;
+        if (tool_only_input_mode() && is_mouse_vk(vk) && (vk != VK_RBUTTON || imgui_mouse_hovered()))
+            return 0;
+    }
     return org_get_key_state ? org_get_key_state(vk) : 0;
 }
 
@@ -957,9 +1129,9 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
         if (is_toggle && FeatureGates::InternalUI())
         {
             show_ui = !show_ui;
-            if (show_ui)
+            if (show_ui || module::core::graphics::ui::c_ui::has_persistent_overlay())
                 release_held_game_inputs(hwnd, graphics->org_window_proc);
-            else if (graphics->org_window_proc)
+            if (!show_ui && graphics->org_window_proc)
                 CallWindowProc(graphics->org_window_proc, hwnd, WM_SETFOCUS, 0, 0);
             return true;
         }
@@ -970,40 +1142,95 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
         dpi_scale = LOWORD(wparam) / 96.0f;
     }
 
-    if (show_ui && ImGui::GetCurrentContext())
+    const bool persistent_mode = module::core::graphics::ui::c_ui::has_persistent_overlay();
+    if ((show_ui || persistent_mode) && ImGui::GetCurrentContext())
     {
         ImGui_ImplWin32_WndProcHandler(hwnd, msg, wparam, lparam);
 
-        switch (msg)
+        if (show_ui)
         {
-        case WM_KEYDOWN:
-            // F9 is Roblox's developer console. The panel has no binding on it,
-            // so swallow it here and the console never opens while the panel is up.
-            if (wparam == VK_F9)
+            switch (msg)
+            {
+            case WM_KEYDOWN:
+                // F9 is Roblox's developer console. The panel has no binding on it,
+                // so swallow it here and the console never opens while the panel is up.
+                if (wparam == VK_F9)
+                    break;
+                return true;
+            case WM_SYSKEYDOWN:
+            case WM_CHAR:
+            case WM_DEADCHAR:
+            case WM_SYSCHAR:
+            case WM_INPUT:
+            case WM_MOUSEMOVE:
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONDBLCLK:
+            case WM_RBUTTONDOWN:
+            case WM_RBUTTONDBLCLK:
+            case WM_MBUTTONDOWN:
+            case WM_MBUTTONDBLCLK:
+            case WM_XBUTTONDOWN:
+            case WM_XBUTTONDBLCLK:
+            case WM_MOUSEWHEEL:
+            case WM_MOUSEHWHEEL:
+            case WM_SETCURSOR:
+                return TRUE;
+            // Let WM_KEYUP / WM_SYSKEYUP / mouse-up messages pass through so Roblox
+            // never gets stuck thinking a key or button is still held down.
+            default:
                 break;
-            return true;
-        case WM_SYSKEYDOWN:
-        case WM_CHAR:
-        case WM_DEADCHAR:
-        case WM_SYSCHAR:
-        case WM_INPUT:
-        case WM_MOUSEMOVE:
-        case WM_LBUTTONDOWN:
-        case WM_LBUTTONDBLCLK:
-        case WM_RBUTTONDOWN:
-        case WM_RBUTTONDBLCLK:
-        case WM_MBUTTONDOWN:
-        case WM_MBUTTONDBLCLK:
-        case WM_XBUTTONDOWN:
-        case WM_XBUTTONDBLCLK:
-        case WM_MOUSEWHEEL:
-        case WM_MOUSEHWHEEL:
-        case WM_SETCURSOR:
-            return TRUE;
-        // Let WM_KEYUP / WM_SYSKEYUP / mouse-up messages pass through so Roblox
-        // never gets stuck thinking a key or button is still held down.
-        default:
-            break;
+            }
+        }
+        else
+        {
+            // Main UI hidden, only tools / floating windows remain: the overlay keeps
+            // the mouse for gizmo dragging, but keyboard events go to Roblox so the
+            // character can still move (WASD), unless an ImGui text field/window is
+            // actively being edited.
+            const bool imgui_wants_keys =
+                ImGui::GetIO().WantTextInput || module::core::graphics::ui::c_ui::floating_window_focused();
+            const bool imgui_mouse = ImGui::GetIO().WantCaptureMouse;
+            const bool right_down = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+            switch (msg)
+            {
+            case WM_MOUSEMOVE:
+                // Right-mouse camera look goes through to Roblox while the tool
+                // overlay still receives the same mouse move for gizmo dragging.
+                if (!imgui_mouse && right_down)
+                    break;
+                return TRUE;
+            case WM_RBUTTONDOWN:
+            case WM_RBUTTONDBLCLK:
+                if (!imgui_mouse)
+                    break;
+                return TRUE;
+            case WM_RBUTTONUP:
+                // Always let the right button release reach Roblox so camera look
+                // never gets stuck if the cursor moved over a floating window.
+                break;
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONDBLCLK:
+            case WM_MBUTTONDOWN:
+            case WM_MBUTTONDBLCLK:
+            case WM_XBUTTONDOWN:
+            case WM_XBUTTONDBLCLK:
+            case WM_MOUSEWHEEL:
+            case WM_MOUSEHWHEEL:
+            case WM_SETCURSOR:
+                return TRUE;
+            case WM_KEYDOWN:
+            case WM_SYSKEYDOWN:
+            case WM_KEYUP:
+            case WM_SYSKEYUP:
+            case WM_CHAR:
+            case WM_DEADCHAR:
+            case WM_SYSCHAR:
+                if (imgui_wants_keys)
+                    return TRUE;
+                break;
+            default:
+                break;
+            }
         }
     }
 

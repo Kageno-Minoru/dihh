@@ -2,6 +2,8 @@
 
 #include "client/env/hooks/hooks.hpp"
 #include "client/env/libs/drawing/drawing.hpp"
+#include "client/env/libs/misc/misc.hpp"
+#include "client/env/libs/script/script.hpp"
 #include "core/autoexec/autoexec.hpp"
 #include "core/diagnostics/log.hpp"
 #include "core/emulator/emu_bridge.hpp"
@@ -28,7 +30,9 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -2424,7 +2428,8 @@ enum class vec_icon
     search,
     browse,
     refresh,
-    copy
+    copy,
+    explorer
 };
 
 void draw_vec_icon(ImDrawList* dl, vec_icon icon, ImVec2 c, float s, ImU32 col)
@@ -2544,6 +2549,22 @@ void draw_vec_icon(ImDrawList* dl, vec_icon icon, ImVec2 c, float s, ImU32 col)
         dl->AddRect(ImVec2(c.x - h * 0.26f, c.y - h * 0.26f), ImVec2(c.x + h * 0.74f, c.y + h * 0.74f), col, 1.4f, 0,
                     1.5f);
         break;
+    case vec_icon::explorer:
+    {
+        const ImVec2 root(c.x - h * 0.48f, c.y - h * 0.62f);
+        const ImVec2 child_a(c.x + h * 0.48f, c.y - h * 0.62f);
+        const ImVec2 child_b(c.x + h * 0.48f, c.y + h * 0.62f);
+        dl->AddLine(ImVec2(root.x, root.y), ImVec2(root.x, child_b.y), col, 1.45f);
+        dl->AddLine(ImVec2(root.x, root.y), ImVec2(child_a.x - h * 0.16f, child_a.y), col, 1.45f);
+        dl->AddLine(ImVec2(root.x, child_b.y), ImVec2(child_b.x - h * 0.16f, child_b.y), col, 1.45f);
+        dl->AddRectFilled(ImVec2(root.x - h * 0.16f, root.y - h * 0.16f),
+                          ImVec2(root.x + h * 0.16f, root.y + h * 0.16f), col, 1.2f);
+        dl->AddRectFilled(ImVec2(child_a.x - h * 0.16f, child_a.y - h * 0.16f),
+                          ImVec2(child_a.x + h * 0.16f, child_a.y + h * 0.16f), col, 1.2f);
+        dl->AddRectFilled(ImVec2(child_b.x - h * 0.16f, child_b.y - h * 0.16f),
+                          ImVec2(child_b.x + h * 0.16f, child_b.y + h * 0.16f), col, 1.2f);
+        break;
+    }
     }
 }
 
@@ -3320,7 +3341,2385 @@ bool nav_pill_btn(const char* id, bool atlas, int atlas_icon, vec_icon v_icon, c
     dl->AddText(ImVec2(p.x + pad + icon_sz + gap, p.y + (height - ts.y) * 0.5f), tint, label);
     return clicked;
 }
-} // namespace
+struct tree_node_t
+{
+    int parent = -1;
+    int depth = 0;
+    std::vector<int> children;
+    std::string name;
+    std::string class_name;
+    std::string path;     // unique internal key (clean path + instance id)
+    std::string lua_path; // clean Luau path shown/copied by the UI
+    uint64_t instance_id = 0;
+    bool truncated = false;
+};
+
+struct tree_snapshot_t
+{
+    std::vector<tree_node_t> nodes;
+    bool valid = false;
+    bool truncated = false;
+    std::string error;
+    uint64_t fetched_tick = 0;
+    uint64_t build_ms = 0;
+    uint64_t generation = 0;
+};
+
+std::mutex g_tree_snapshot_mutex;
+std::shared_ptr<const tree_snapshot_t> g_tree_snapshot;
+std::atomic_bool g_tree_refresh_pending{false};
+std::atomic_bool g_tree_force_refresh{false};
+
+// Instance references for the current snapshot live in the Lua registry as a
+// table keyed by 1-based tree node id. The generation guards against callbacks
+// resolving a node id against a newer tree.
+char g_explorer_ref_key = 0;
+char g_explorer_inst_state_key = 0;
+std::atomic<uint64_t> g_explorer_generation{0};
+
+struct prop_entry_t
+{
+    std::string name;
+    std::string text;
+    int kind = 0; // 0 = readonly, 1 = expression, 2 = string expression, 3 = boolean
+    bool bool_value = false;
+};
+
+struct props_snapshot_t
+{
+    uint64_t generation = 0;
+    int node_id = -1;
+    std::string path;
+    bool valid = false;
+    std::string error;
+    uint64_t fetched_tick = 0;
+    uint64_t serial = 0;
+    std::vector<prop_entry_t> props;
+};
+
+std::mutex g_props_snapshot_mutex;
+std::unordered_map<std::string, std::shared_ptr<const props_snapshot_t>> g_props_snapshots;
+std::atomic_bool g_props_request_pending{false};
+std::atomic<uint64_t> g_props_serial{0};
+
+struct explorer_script_result_t
+{
+    std::string key;
+    std::string tab_name;
+    std::string source;
+    std::string error;
+    uint64_t tick = 0;
+    bool cleanup_only = false;
+};
+
+struct script_viewer_window_t
+{
+    std::string title;
+    std::string key;
+    int id = 0;
+    TextEditor editor;
+    bool open = true;
+    bool placed = false;
+    bool focus = false;
+    ImVec2 pos = ImVec2(0.0f, 0.0f);
+    script_viewer_window_t(std::string t, std::string k, int window_id)
+        : title(std::move(t)), key(std::move(k)), id(window_id)
+    {
+    }
+};
+
+std::vector<script_viewer_window_t> g_script_windows;
+std::atomic<int> g_script_window_count{0};
+
+// Floating Properties windows (one per instance).
+struct property_window_t
+{
+    std::string path;
+    std::string lua_path;
+    int id = 0;
+    bool open = true;
+    bool placed = false;
+    bool focus = false;
+    ImVec2 pos = ImVec2(0.0f, 0.0f);
+    char filter[64] = {};
+    std::string owner;
+    std::string active_key;
+    std::unordered_map<std::string, std::string> buffers;
+    std::unordered_map<std::string, bool> bool_overrides;
+    std::unordered_set<std::string> expanded_props;
+    uint64_t snapshot_seen = 0;
+    uint64_t bool_click_tick = 0;
+    uint64_t req_generation = 0;
+    int req_node = -1;
+    std::string req_path;
+    uint64_t force_epoch_seen = 0;
+    property_window_t(std::string p, int window_id) : path(std::move(p)), id(window_id) {}
+};
+
+std::vector<property_window_t> g_property_windows;
+std::atomic<int> g_property_window_count{0};
+std::atomic<uint64_t> g_props_force_epoch{0};
+
+enum class editor_tool_t
+{
+    select = 0,
+    move = 1,
+    rotate = 2,
+    scale = 3,
+    none = 4
+};
+
+struct tool_overlay_state_t
+{
+    bool has_target = false;
+    bool on_screen = false;
+    bool picked = false;
+    std::string full_name;
+    std::string class_name;
+    float sx = 0.0f;
+    float sy = 0.0f;
+    float ax[3] = {0.0f, 0.0f, 0.0f};
+    float ay[3] = {0.0f, 0.0f, 0.0f};
+    float ring_x[3][16] = {};
+    float ring_y[3][16] = {};
+    float world_len = 1.0f;
+    uint64_t instance_id = 0;
+};
+
+editor_tool_t g_editor_tool = editor_tool_t::select;
+char g_tool_selected_key = 0;
+char g_tool_highlight_key = 0;
+char g_tool_script_keys[6] = {};
+std::mutex g_tool_state_mutex;
+tool_overlay_state_t g_tool_state;
+std::atomic_bool g_tool_poll_pending{false};
+std::atomic_bool g_tool_select_pending{false};
+std::atomic_bool g_tool_select_failed{false};
+std::atomic<uint64_t> g_tool_selection_epoch{0};
+std::mutex g_tool_pick_mutex;
+std::string g_tool_pick_full_name;
+uint64_t g_tool_pick_instance_id = 0;
+uint64_t g_tool_pick_serial = 0;
+
+std::mutex g_explorer_script_mutex;
+std::deque<explorer_script_result_t> g_explorer_script_results;
+std::unordered_set<std::string> g_explorer_decompiling;
+
+bool explorer_push_ref(lua_State* L, uint64_t generation, int node_id)
+{
+    if (generation == 0 || g_explorer_generation.load(std::memory_order_acquire) != generation)
+        return false;
+    lua_pushlightuserdata(L, &g_explorer_ref_key);
+    lua_gettable(L, LUA_REGISTRYINDEX);
+    if (!lua_istable(L, -1))
+    {
+        lua_pop(L, 1);
+        return false;
+    }
+    lua_rawgeti(L, -1, node_id + 1);
+    lua_remove(L, -2);
+    if (lua_isnil(L, -1))
+    {
+        lua_pop(L, 1);
+        return false;
+    }
+    return true;
+}
+
+bool explorer_is_script_class(const std::string& cls)
+{
+    return cls == "Script" || cls == "LocalScript" || cls == "ModuleScript";
+}
+
+bool explorer_is_script_container(const std::string& cls)
+{
+    return cls == "PlayerScripts" || cls == "StarterPlayerScripts" || cls == "CoreScripts";
+}
+
+std::string tree_lua_field(lua_State* L, int idx, const char* field)
+{
+    lua_getfield(L, idx, field);
+    std::string out;
+    if (lua_isstring(L, -1))
+    {
+        size_t len = 0;
+        const char* str = lua_tolstring(L, -1, &len);
+        if (str)
+            out.assign(str, len);
+    }
+    lua_pop(L, 1);
+    return out;
+}
+
+bool tree_is_identifier(const std::string& value)
+{
+    if (value.empty())
+        return false;
+    const unsigned char first = static_cast<unsigned char>(value[0]);
+    if (!(std::isalpha(first) || first == '_'))
+        return false;
+    for (size_t i = 1; i < value.size(); ++i)
+    {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        if (!(std::isalnum(ch) || ch == '_'))
+            return false;
+    }
+    return true;
+}
+
+std::string tree_escape_name(const std::string& value)
+{
+    std::string out;
+    out.reserve(value.size() + 4);
+    for (char ch : value)
+    {
+        if (ch == '\\' || ch == '"')
+            out.push_back('\\');
+        out.push_back(ch);
+    }
+    return out;
+}
+
+std::string tree_child_path(const std::string& parent, const std::string& name, int depth)
+{
+    const std::string escaped = tree_escape_name(name);
+    if (depth == 1)
+        return "game:GetService(\"" + escaped + "\")";
+    if (tree_is_identifier(name))
+        return parent + "." + name;
+    return parent + "[\"" + escaped + "\"]";
+}
+
+bool explorer_push_instance_state(lua_State* L)
+{
+    lua_pushlightuserdata(L, &g_explorer_inst_state_key);
+    lua_gettable(L, LUA_REGISTRYINDEX);
+    if (lua_istable(L, -1))
+        return true;
+    lua_pop(L, 1);
+    lua_newtable(L); // state
+    lua_newtable(L); // ids
+    lua_newtable(L); // ids metatable
+    lua_pushstring(L, "k");
+    lua_setfield(L, -2, "__mode");
+    lua_setmetatable(L, -2);
+    lua_setfield(L, -2, "ids");
+    lua_pushinteger(L, 1);
+    lua_setfield(L, -2, "next_id");
+    lua_pushlightuserdata(L, &g_explorer_inst_state_key);
+    lua_pushvalue(L, -2);
+    lua_settable(L, LUA_REGISTRYINDEX);
+    return true;
+}
+
+int tree_build_lua(lua_State* L)
+{
+    auto* snap = static_cast<tree_snapshot_t*>(lua_touserdata(L, lua_upvalueindex(1)));
+    if (!snap)
+        return 0;
+
+    static const char* kExplorerScript = R"LUAU(
+local state = ...
+if type(state) ~= "table" then state = { ids = {}, next_id = 1 } end
+if type(state.ids) ~= "table" then state.ids = {} end
+if type(state.next_id) ~= "number" then state.next_id = 1 end
+local ids = state.ids
+local function get_instance_id(inst)
+    local id = ids[inst]
+    if id == nil then
+        id = state.next_id
+        state.next_id = id + 1
+        ids[inst] = id
+    end
+    return id
+end
+local MAX_RAW = 12000
+local MAX_NODES = 6000
+local raw, seen = {}, {}
+local truncated = false
+local function add_raw(inst)
+    if inst == nil then return end
+    local ok, is_inst = pcall(function() return typeof(inst) == "Instance" end)
+    if not ok or not is_inst then return end
+    if seen[inst] then return end
+    if #raw >= MAX_RAW then truncated = true; return end
+    seen[inst] = true
+    raw[#raw + 1] = inst
+end
+
+add_raw(game)
+local got_instances = false
+pcall(function()
+    if getinstances then
+        local arr = getinstances()
+        if arr then
+            got_instances = true
+            for _, inst in ipairs(arr) do add_raw(inst) end
+        end
+    end
+end)
+pcall(function()
+    if getnilinstances then
+        local arr = getnilinstances()
+        if arr then for _, inst in ipairs(arr) do add_raw(inst) end end
+    end
+end)
+
+local service_names = {
+    "Workspace", "Players", "Lighting", "ReplicatedFirst", "ReplicatedStorage",
+    "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack", "StarterPlayer",
+    "Teams", "SoundService", "Chat", "TextChatService", "LocalizationService",
+    "PolicyService", "TestService", "MaterialService", "NetworkClient", "VirtualInputManager",
+    "GuiService", "RunService", "UserInputService", "ContextActionService", "ContentProvider",
+    "TeleportService", "HttpService", "MarketplaceService", "GroupService", "CollectionService",
+    "PathfindingService", "TweenService", "Debris", "LogService", "Stats", "VRService",
+    "HapticService", "BadgeService", "SocialService", "ExperienceService", "TextService",
+    "ProximityPromptService", "InsertService", "VoiceChatService", "CaptureService",
+    "ScriptContext", "ScriptProfilerService", "MicroProfilerService", "StudioService",
+    "AccountService", "MessageBusService", "OpenCloudService", "HttpRbxApiService",
+    "AvatarEditorService", "LinkingService", "FileManagerService", "BrowserService",
+    "NotificationService", "AdService", "AssetService", "CookiesService", "DataStoreService",
+    "JointsService", "KeyframeSequenceProvider", "Selection", "TimerService",
+    "TouchInputService", "OmniRecommendationsService", "AppUpdateService", "UGCValidationService"
+}
+local service_roots = {}
+for _, name in ipairs(service_names) do
+    pcall(function()
+        local service = game:GetService(name)
+        if service then
+            service_roots[#service_roots + 1] = service
+            add_raw(service)
+        end
+    end)
+end
+
+pcall(function()
+    local players = game:GetService("Players")
+    add_raw(players)
+    add_raw(players.LocalPlayer)
+    for _, plr in ipairs(players:GetPlayers()) do
+        add_raw(plr)
+        for _, d in ipairs(plr:GetDescendants()) do add_raw(d) end
+    end
+end)
+
+for _, root in ipairs(service_roots) do
+    local ok, cls = pcall(function() return root.ClassName end)
+    if ok and #raw < MAX_RAW then
+        local covered = got_instances and (cls == "Workspace" or cls == "Players")
+        if not covered then
+            pcall(function()
+                for _, d in ipairs(root:GetDescendants()) do add_raw(d) end
+            end)
+        end
+    end
+end
+
+if not got_instances then
+    pcall(function()
+        for _, inst in ipairs(game:GetDescendants()) do add_raw(inst) end
+    end)
+end
+
+local nodes = {}
+local by_inst = {}
+local function ensure_node(inst)
+    local idx = by_inst[inst]
+    if idx then return idx end
+    if #nodes >= MAX_NODES then truncated = true; return nil end
+    local name, cls = "Instance", "Instance"
+    pcall(function() name = tostring(inst.Name) end)
+    pcall(function() cls = tostring(inst.ClassName) end)
+    idx = #nodes + 1
+    by_inst[inst] = idx
+    nodes[idx] = {name = name, cls = cls, parent = 0, inst = inst, id = get_instance_id(inst)}
+    return idx
+end
+
+local root_idx = ensure_node(game)
+for i = 1, #raw do
+    local inst = raw[i]
+    local idx = ensure_node(inst)
+    if idx then
+        local cur_inst = inst
+        local cur_idx = idx
+        local depth = 0
+        while depth < 64 do
+            local ok, parent = pcall(function() return cur_inst.Parent end)
+            if not ok or parent == nil then break end
+            local pidx = by_inst[parent]
+            if not pidx then pidx = ensure_node(parent) end
+            if not pidx then break end
+            nodes[cur_idx].parent = pidx
+            if pidx == cur_idx then nodes[cur_idx].parent = 0; break end
+            cur_inst = parent
+            cur_idx = pidx
+            depth = depth + 1
+        end
+    end
+end
+
+local children = {}
+for i = 1, #nodes do children[i] = {} end
+for i = 1, #nodes do
+    if i ~= root_idx then
+        local p = nodes[i].parent
+        if p > 0 and p ~= i and children[p] then
+            children[p][#children[p] + 1] = i
+        end
+    end
+end
+local root_service_order = {
+    "Workspace", "Players", "Lighting", "MaterialService", "NetworkClient",
+    "ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage",
+    "StarterGui", "StarterPack", "StarterPlayer", "Teams", "SoundService", "Chat",
+    "TextChatService", "LocalizationService"
+}
+local service_priority = {}
+for i, name in ipairs(root_service_order) do
+    service_priority[name] = i
+end
+local next_priority = #root_service_order + 1
+for _, name in ipairs(service_names) do
+    if not service_priority[name] then
+        service_priority[name] = next_priority
+        next_priority = next_priority + 1
+    end
+end
+
+for i = 1, #nodes do
+    local is_root = (i == root_idx)
+    table.sort(children[i], function(a, b)
+        if is_root then
+            local pa, pb = service_priority[nodes[a].name], service_priority[nodes[b].name]
+            if pa and pb then
+                if pa ~= pb then return pa < pb end
+            elseif pa then
+                return true
+            elseif pb then
+                return false
+            end
+        end
+        local an, bn = string.lower(nodes[a].name), string.lower(nodes[b].name)
+        if an == bn then
+            local ac, bc = string.lower(nodes[a].cls), string.lower(nodes[b].cls)
+            if ac == bc then return a < b end
+            return ac < bc
+        end
+        return an < bn
+    end)
+end
+
+local out = {}
+local count = 0
+local function emit(idx, parent_out)
+    if count >= MAX_NODES then truncated = true; return end
+    local n = nodes[idx]
+    count = count + 1
+    local my = count
+    out[my] = {n.name, n.cls, parent_out, n.inst, n.id}
+    local kids = children[idx]
+    for j = 1, #kids do
+        if count >= MAX_NODES then truncated = true; break end
+        emit(kids[j], my)
+    end
+end
+emit(root_idx, 0)
+return out, truncated
+)LUAU";
+
+    const int top = lua_gettop(L);
+    lua_getglobal(L, "loadstring");
+    if (!lua_isfunction(L, -1))
+    {
+        snap->error = "loadstring is unavailable";
+        lua_settop(L, top);
+        return 0;
+    }
+    lua_pushlstring(L, kExplorerScript, strlen(kExplorerScript));
+    lua_pushstring(L, "explorer_snapshot");
+    if (lua_pcall(L, 2, 1, 0) != LUA_OK)
+    {
+        const char* err = lua_tostring(L, -1);
+        snap->error = err ? err : "Explorer script failed to compile";
+        lua_settop(L, top);
+        return 0;
+    }
+    if (!lua_isfunction(L, -1))
+    {
+        snap->error = "Explorer script did not compile";
+        lua_settop(L, top);
+        return 0;
+    }
+    explorer_push_instance_state(L);
+    if (lua_pcall(L, 1, 2, 0) != LUA_OK)
+    {
+        const char* err = lua_tostring(L, -1);
+        snap->error = err ? err : "Explorer scan failed";
+        lua_settop(L, top);
+        return 0;
+    }
+    if (!lua_istable(L, -2))
+    {
+        snap->error = "Explorer script returned no table";
+        lua_settop(L, top);
+        return 0;
+    }
+
+    const int table_idx = lua_gettop(L) - 1;
+    const int truncated_idx = lua_gettop(L);
+    const int count = static_cast<int>(lua_objlen(L, table_idx));
+    snap->nodes.reserve(static_cast<size_t>(count));
+    const auto read_field = [&](int item_idx, int field_idx) -> std::string
+    {
+        lua_rawgeti(L, item_idx, field_idx);
+        std::string value;
+        if (lua_isstring(L, -1))
+        {
+            size_t len = 0;
+            const char* str = lua_tolstring(L, -1, &len);
+            if (str)
+                value.assign(str, len);
+        }
+        lua_pop(L, 1);
+        return value;
+    };
+    lua_newtable(L);
+    const int refs_idx = lua_gettop(L);
+    for (int i = 1; i <= count; ++i)
+    {
+        lua_rawgeti(L, table_idx, i);
+        if (!lua_istable(L, -1))
+        {
+            lua_pop(L, 1);
+            continue;
+        }
+        const int item_idx = lua_gettop(L);
+        tree_node_t node;
+        node.name = read_field(item_idx, 1);
+        node.class_name = read_field(item_idx, 2);
+        lua_rawgeti(L, item_idx, 3);
+        const int parent_out = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
+        lua_pop(L, 1);
+        lua_rawgeti(L, item_idx, 5);
+        node.instance_id = lua_isnumber(L, -1) ? static_cast<uint64_t>(lua_tointeger(L, -1)) : 0;
+        lua_pop(L, 1);
+        if (node.instance_id == 0)
+            node.instance_id = 0x40000000ull + static_cast<uint64_t>(i);
+        if (node.name.empty())
+            node.name = node.class_name.empty() ? "Instance" : node.class_name;
+        if (parent_out > 0 && parent_out - 1 < static_cast<int>(snap->nodes.size()))
+        {
+            node.parent = parent_out - 1;
+            node.depth = snap->nodes[node.parent].depth + 1;
+            node.lua_path = tree_child_path(snap->nodes[node.parent].lua_path, node.name, node.depth);
+        }
+        else
+        {
+            node.parent = -1;
+            node.depth = 0;
+            node.lua_path = (i == 1) ? "game" : node.name;
+        }
+        node.path = node.lua_path + "#" + std::to_string(node.instance_id);
+        const int node_id = static_cast<int>(snap->nodes.size());
+        snap->nodes.push_back(std::move(node));
+        if (snap->nodes[node_id].parent >= 0)
+            snap->nodes[snap->nodes[node_id].parent].children.push_back(node_id);
+        lua_rawgeti(L, item_idx, 4);
+        if (!lua_isnil(L, -1))
+            lua_rawseti(L, refs_idx, node_id + 1);
+        else
+            lua_pop(L, 1);
+        lua_pop(L, 1);
+    }
+    snap->truncated = lua_toboolean(L, truncated_idx) != 0;
+    lua_pushlightuserdata(L, &g_explorer_ref_key);
+    lua_pushvalue(L, refs_idx);
+    lua_settable(L, LUA_REGISTRYINDEX);
+    const uint64_t generation = g_explorer_generation.load(std::memory_order_relaxed) + 1;
+    g_explorer_generation.store(generation, std::memory_order_release);
+    snap->generation = generation;
+    snap->valid = true;
+    lua_settop(L, top);
+    return 0;
+}
+
+void tree_request_refresh()
+{
+    if (g_tree_refresh_pending.exchange(true))
+        return;
+    module::core::graphics::ui::c_ui::queue_callback(
+        [](lua_State* L)
+        {
+            auto snap = std::make_shared<tree_snapshot_t>();
+            snap->fetched_tick = GetTickCount64();
+            const int top = lua_gettop(L);
+            lua_pushlightuserdata(L, snap.get());
+            lua_pushcclosure(L, tree_build_lua, ("explorer_build"), 1);
+            if (lua_pcall(L, 0, 0, 0) != LUA_OK)
+            {
+                const char* error = lua_tostring(L, -1);
+                snap->valid = false;
+                snap->error = error ? error : "Explorer scan failed";
+                lua_pop(L, 1);
+            }
+            lua_settop(L, top);
+            snap->build_ms = GetTickCount64() - snap->fetched_tick;
+            {
+                std::lock_guard<std::mutex> lock(g_tree_snapshot_mutex);
+                g_tree_snapshot = snap;
+            }
+            g_tree_refresh_pending.store(false);
+        });
+}
+
+std::shared_ptr<const tree_snapshot_t> tree_get_snapshot()
+{
+    std::lock_guard<std::mutex> lock(g_tree_snapshot_mutex);
+    return g_tree_snapshot;
+}
+
+int explorer_input_text_resize(ImGuiInputTextCallbackData* data)
+{
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
+    {
+        auto* str = static_cast<std::string*>(data->UserData);
+        str->resize(static_cast<size_t>(data->BufTextLen));
+        data->Buf = str->data();
+    }
+    return 0;
+}
+
+bool explorer_input_text(const char* label, std::string* str, ImGuiInputTextFlags flags = 0)
+{
+    return ImGui::InputText(label, str->data(), str->capacity() + 1,
+                            flags | ImGuiInputTextFlags_CallbackResize, explorer_input_text_resize, str);
+}
+
+int explorer_setfield_lua(lua_State* L)
+{
+    const char* property = lua_tostring(L, 2);
+    if (!property)
+    {
+        lua_pushstring(L, "invalid property name");
+        lua_error(L);
+        return 0;
+    }
+    lua_setfield(L, 1, property);
+    return 0;
+}
+
+int explorer_collect_props_lua(lua_State* L)
+{
+    auto* out = static_cast<props_snapshot_t*>(lua_touserdata(L, lua_upvalueindex(1)));
+    if (!out)
+        return 0;
+
+    static const char* kPropsScript = R"LUAU(
+local inst = ...
+local props = getproperties(inst)
+if type(props) ~= "table" then return {} end
+
+local function fmt_num(n)
+    if type(n) ~= "number" then return tostring(n) end
+    if n ~= n then return "0/0" end
+    if n == math.huge then return "math.huge" end
+    if n == -math.huge then return "-math.huge" end
+    return string.format("%.14g", n)
+end
+
+local function serialize(v)
+    local tv = typeof(v)
+    if tv == "function" or tv == "thread" or tv == "RBXScriptSignal" or tv == "RBXScriptConnection" then
+        return nil
+    end
+    if tv == "boolean" then return tostring(v), 3, v and 1 or 0 end
+    if tv == "string" then return string.format("%q", v), 2, 0 end
+    if tv == "number" then return fmt_num(v), 1, 0 end
+    if tv == "Vector3" then
+        return "Vector3.new(" .. fmt_num(v.X) .. ", " .. fmt_num(v.Y) .. ", " .. fmt_num(v.Z) .. ")", 1, 0
+    end
+    if tv == "Vector2" then
+        return "Vector2.new(" .. fmt_num(v.X) .. ", " .. fmt_num(v.Y) .. ")", 1, 0
+    end
+    if tv == "Vector3int16" then
+        return "Vector3int16.new(" .. tostring(v.X) .. ", " .. tostring(v.Y) .. ", " .. tostring(v.Z) .. ")", 1, 0
+    end
+    if tv == "Vector2int16" then
+        return "Vector2int16.new(" .. tostring(v.X) .. ", " .. tostring(v.Y) .. ")", 1, 0
+    end
+    if tv == "Color3" then
+        return "Color3.new(" .. fmt_num(v.R) .. ", " .. fmt_num(v.G) .. ", " .. fmt_num(v.B) .. ")", 1, 0
+    end
+    if tv == "BrickColor" then
+        return "BrickColor.new(" .. string.format("%q", v.Name) .. ")", 1, 0
+    end
+    if tv == "CFrame" then
+        local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = v:GetComponents()
+        return "CFrame.new(" .. fmt_num(x) .. ", " .. fmt_num(y) .. ", " .. fmt_num(z) .. ", " ..
+            fmt_num(r00) .. ", " .. fmt_num(r01) .. ", " .. fmt_num(r02) .. ", " ..
+            fmt_num(r10) .. ", " .. fmt_num(r11) .. ", " .. fmt_num(r12) .. ", " ..
+            fmt_num(r20) .. ", " .. fmt_num(r21) .. ", " .. fmt_num(r22) .. ")", 1, 0
+    end
+    if tv == "UDim" then
+        return "UDim.new(" .. fmt_num(v.Scale) .. ", " .. fmt_num(v.Offset) .. ")", 1, 0
+    end
+    if tv == "UDim2" then
+        return "UDim2.new(" .. fmt_num(v.X.Scale) .. ", " .. fmt_num(v.X.Offset) .. ", " ..
+            fmt_num(v.Y.Scale) .. ", " .. fmt_num(v.Y.Offset) .. ")", 1, 0
+    end
+    if tv == "NumberRange" then
+        return "NumberRange.new(" .. fmt_num(v.Min) .. ", " .. fmt_num(v.Max) .. ")", 1, 0
+    end
+    if tv == "Rect" then
+        return "Rect.new(" .. fmt_num(v.Min.X) .. ", " .. fmt_num(v.Min.Y) .. ", " ..
+            fmt_num(v.Max.X) .. ", " .. fmt_num(v.Max.Y) .. ")", 1, 0
+    end
+    if tv == "Ray" then
+        return "Ray.new(" .. fmt_num(v.Origin.X) .. ", " .. fmt_num(v.Origin.Y) .. ", " .. fmt_num(v.Origin.Z) .. ", " ..
+            fmt_num(v.Direction.X) .. ", " .. fmt_num(v.Direction.Y) .. ", " .. fmt_num(v.Direction.Z) .. ")", 1, 0
+    end
+    if tv == "EnumItem" then
+        local enum_type = tostring(v.EnumType):gsub("^Enum%.", "")
+        return "Enum." .. enum_type .. "." .. tostring(v.Name), 1, 0
+    end
+    if tv == "Font" then
+        local weight = tostring(v.Weight):gsub("^Enum%.FontWeight%.", "")
+        local style = tostring(v.Style):gsub("^Enum%.FontStyle%.", "")
+        return "Font.new(" .. string.format("%q", tostring(v.Family)) .. ", Enum.FontWeight." .. weight ..
+            ", Enum.FontStyle." .. style .. ")", 1, 0
+    end
+    if tv == "Instance" then
+        local ok, path = pcall(function() return v:GetFullName() end)
+        if ok and type(path) == "string" then return path, 0, 0 end
+        return tostring(v), 0, 0
+    end
+    local ok, text = pcall(tostring, v)
+    if ok and type(text) == "string" then return text, 0, 0 end
+    return nil
+end
+
+local out = {}
+for name, value in pairs(props) do
+    local ok, text, kind, bval = pcall(serialize, value)
+    if ok and type(text) == "string" then
+        out[#out + 1] = { tostring(name), text, kind or 0, bval or 0 }
+    end
+end
+table.sort(out, function(a, b)
+    local a_edit, b_edit = a[3] ~= 0, b[3] ~= 0
+    if a_edit ~= b_edit then return a_edit end
+    return a[1] < b[1]
+end)
+return out
+)LUAU";
+
+    const int top = lua_gettop(L);
+    if (!explorer_push_ref(L, out->generation, out->node_id))
+    {
+        out->valid = false;
+        out->error = "Instance is no longer available";
+        lua_settop(L, top);
+        return 0;
+    }
+    const int inst_idx = lua_gettop(L);
+
+    lua_getglobal(L, "loadstring");
+    if (!lua_isfunction(L, -1))
+    {
+        out->valid = false;
+        out->error = "loadstring is unavailable";
+        lua_settop(L, top);
+        return 0;
+    }
+    lua_pushlstring(L, kPropsScript, strlen(kPropsScript));
+    lua_pushstring(L, "explorer_properties");
+    if (lua_pcall(L, 2, 1, 0) != LUA_OK)
+    {
+        const char* err = lua_tostring(L, -1);
+        out->valid = false;
+        out->error = err ? err : "Property script failed to compile";
+        lua_settop(L, top);
+        return 0;
+    }
+    if (!lua_isfunction(L, -1))
+    {
+        out->valid = false;
+        out->error = "Property script did not compile";
+        lua_settop(L, top);
+        return 0;
+    }
+    lua_pushvalue(L, inst_idx);
+    if (lua_pcall(L, 1, 1, 0) != LUA_OK)
+    {
+        const char* err = lua_tostring(L, -1);
+        out->valid = false;
+        out->error = err ? err : "Property scan failed";
+        lua_settop(L, top);
+        return 0;
+    }
+    if (!lua_istable(L, -1))
+    {
+        out->valid = false;
+        out->error = "Property scan returned no table";
+        lua_settop(L, top);
+        return 0;
+    }
+
+    const int table_idx = lua_gettop(L);
+    const int count = static_cast<int>(lua_objlen(L, table_idx));
+    out->props.reserve(static_cast<size_t>(count));
+    for (int i = 1; i <= count; ++i)
+    {
+        lua_rawgeti(L, table_idx, i);
+        if (!lua_istable(L, -1))
+        {
+            lua_pop(L, 1);
+            continue;
+        }
+        prop_entry_t entry;
+
+        lua_rawgeti(L, -1, 1);
+        if (lua_isstring(L, -1))
+        {
+            size_t len = 0;
+            const char* text = lua_tolstring(L, -1, &len);
+            if (text)
+                entry.name.assign(text, len);
+        }
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, 2);
+        if (lua_isstring(L, -1))
+        {
+            size_t len = 0;
+            const char* text = lua_tolstring(L, -1, &len);
+            if (text)
+                entry.text.assign(text, len);
+        }
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, 3);
+        entry.kind = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, 4);
+        entry.bool_value = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+
+        if (!entry.name.empty())
+            out->props.push_back(std::move(entry));
+        lua_pop(L, 1);
+    }
+
+    out->valid = true;
+    out->fetched_tick = GetTickCount64();
+    out->serial = g_props_serial.fetch_add(1, std::memory_order_relaxed) + 1;
+    lua_settop(L, top);
+    return 0;
+}
+
+void props_request_refresh(uint64_t generation, int node_id, std::string path)
+{
+    if (g_props_request_pending.exchange(true))
+        return;
+    module::core::graphics::ui::c_ui::queue_callback(
+        [generation, node_id, path = std::move(path)](lua_State* L)
+        {
+            auto out = std::make_shared<props_snapshot_t>();
+            out->generation = generation;
+            out->node_id = node_id;
+            out->path = path;
+            const int top = lua_gettop(L);
+            lua_pushlightuserdata(L, out.get());
+            lua_pushcclosure(L, explorer_collect_props_lua, ("explorer_props"), 1);
+            if (lua_pcall(L, 0, 0, 0) != LUA_OK)
+            {
+                const char* err = lua_tostring(L, -1);
+                out->valid = false;
+                out->error = err ? err : "Property scan failed";
+                lua_pop(L, 1);
+            }
+            lua_settop(L, top);
+            {
+                std::lock_guard<std::mutex> lock(g_props_snapshot_mutex);
+                g_props_snapshots[out->path] = out;
+            }
+            g_props_request_pending.store(false, std::memory_order_release);
+        });
+}
+
+std::shared_ptr<const props_snapshot_t> props_get_snapshot(const std::string& path)
+{
+    std::lock_guard<std::mutex> lock(g_props_snapshot_mutex);
+    auto it = g_props_snapshots.find(path);
+    return it == g_props_snapshots.end() ? nullptr : it->second;
+}
+
+void explorer_queue_set_property(uint64_t generation, int node_id, std::string name, std::string text, int kind,
+                                 bool bool_value)
+{
+    module::core::graphics::ui::c_ui::queue_callback(
+        [generation, node_id, name = std::move(name), text = std::move(text), kind,
+         bool_value](lua_State* L)
+        {
+            const int top = lua_gettop(L);
+            if (!explorer_push_ref(L, generation, node_id))
+            {
+                module::core::graphics::ui::c_ui::queue_toast("Explorer", "Instance is no longer available");
+                lua_settop(L, top);
+                return;
+            }
+            const int inst_idx = lua_gettop(L);
+            int val_idx = 0;
+            if (kind == 3)
+            {
+                lua_pushboolean(L, bool_value ? 1 : 0);
+                val_idx = lua_gettop(L);
+            }
+            else
+            {
+                bool got = false;
+                lua_getglobal(L, "loadstring");
+                if (lua_isfunction(L, -1))
+                {
+                    const std::string expr = "return " + text;
+                    lua_pushlstring(L, expr.c_str(), expr.size());
+                    lua_pushstring(L, "explorer_prop_value");
+                    if (lua_pcall(L, 2, 1, 0) == LUA_OK && lua_isfunction(L, -1))
+                    {
+                        if (lua_pcall(L, 0, 1, 0) == LUA_OK)
+                        {
+                            val_idx = lua_gettop(L);
+                            got = true;
+                        }
+                        else
+                        {
+                            lua_pop(L, 1);
+                        }
+                    }
+                    else
+                    {
+                        lua_pop(L, 1);
+                    }
+                }
+                else
+                {
+                    lua_pop(L, 1);
+                }
+                if (!got)
+                {
+                    lua_settop(L, inst_idx);
+                    if (kind == 2)
+                    {
+                        lua_pushlstring(L, text.c_str(), text.size());
+                        val_idx = lua_gettop(L);
+                    }
+                    else
+                    {
+                        module::core::graphics::ui::c_ui::queue_toast("Explorer",
+                                                                      "Invalid value for " + name);
+                        lua_settop(L, top);
+                        return;
+                    }
+                }
+            }
+
+            bool setter_ok = false;
+            std::string set_error;
+            lua_getglobal(L, "loadstring");
+            if (!lua_isfunction(L, -1))
+            {
+                lua_pop(L, 1);
+                set_error = "loadstring is unavailable";
+            }
+            else
+            {
+                static const char* kSetPropertyScript = "local inst, prop, value = ...\ninst[prop] = value";
+                lua_pushlstring(L, kSetPropertyScript, strlen(kSetPropertyScript));
+                lua_pushstring(L, "explorer_set_property");
+                if (lua_pcall(L, 2, 1, 0) != LUA_OK || !lua_isfunction(L, -1))
+                {
+                    const char* err = lua_tostring(L, -1);
+                    if (err && *err)
+                        set_error = err;
+                    lua_pop(L, 1);
+                }
+                else
+                {
+                    lua_pushvalue(L, inst_idx);
+                    lua_pushlstring(L, name.c_str(), name.size());
+                    lua_pushvalue(L, val_idx);
+                    if (lua_pcall(L, 3, 0, 0) == LUA_OK)
+                    {
+                        setter_ok = true;
+                    }
+                    else
+                    {
+                        const char* err = lua_tostring(L, -1);
+                        if (err && *err)
+                            set_error = err;
+                        lua_pop(L, 1);
+                    }
+                }
+            }
+            if (setter_ok)
+            {
+                module::core::graphics::ui::c_ui::queue_toast("Explorer", "Updated " + name);
+                if (name == "Name" || name == "Parent")
+                    g_tree_force_refresh.store(true);
+            }
+            else
+            {
+                std::string message = "Failed to set " + name;
+                if (!set_error.empty())
+                    message += ": " + set_error;
+                module::core::graphics::ui::c_ui::queue_toast("Explorer", message);
+            }
+            g_props_force_epoch.fetch_add(1, std::memory_order_relaxed);
+            lua_settop(L, top);
+        });
+}
+
+void explorer_queue_delete(uint64_t generation, int node_id, std::string name)
+{
+    module::core::graphics::ui::c_ui::queue_callback(
+        [generation, node_id, name = std::move(name)](lua_State* L)
+        {
+            const int top = lua_gettop(L);
+            if (!explorer_push_ref(L, generation, node_id))
+            {
+                module::core::graphics::ui::c_ui::queue_toast("Explorer", "Instance is no longer available");
+                lua_settop(L, top);
+                return;
+            }
+            const int inst_idx = lua_gettop(L);
+            lua_getglobal(L, "loadstring");
+            if (!lua_isfunction(L, -1))
+            {
+                lua_pop(L, 1);
+                module::core::graphics::ui::c_ui::queue_toast("Explorer", "loadstring is unavailable");
+                lua_settop(L, top);
+                return;
+            }
+            static const char* kDestroyScript = "local inst = ...\nif inst then inst:Destroy() end";
+            lua_pushlstring(L, kDestroyScript, strlen(kDestroyScript));
+            lua_pushstring(L, "explorer_destroy");
+            if (lua_pcall(L, 2, 1, 0) != LUA_OK || !lua_isfunction(L, -1))
+            {
+                const char* err = lua_tostring(L, -1);
+                std::string message = "Failed to delete " + name;
+                if (err && *err)
+                    message += ": " + std::string(err);
+                lua_pop(L, 1);
+                lua_settop(L, top);
+                module::core::graphics::ui::c_ui::queue_toast("Explorer", message);
+                return;
+            }
+            lua_pushvalue(L, inst_idx);
+            if (lua_pcall(L, 1, 0, 0) == LUA_OK)
+            {
+                module::core::graphics::ui::c_ui::queue_toast("Explorer", "Deleted " + name);
+                g_tree_force_refresh.store(true);
+            }
+            else
+            {
+                const char* err = lua_tostring(L, -1);
+                std::string message = "Failed to delete " + name;
+                if (err && *err)
+                    message += ": " + std::string(err);
+                module::core::graphics::ui::c_ui::queue_toast("Explorer", message);
+            }
+            lua_settop(L, top);
+        });
+}
+
+const char* kToolLuaHelpers = R"LUAU(
+local function get_cam()
+    local ok, cam = pcall(function() return workspace.CurrentCamera end)
+    if ok then return cam end
+    return nil
+end
+local function get_cf(o)
+    if not o then return nil end
+    local ok, cf = pcall(function() return o.CFrame end)
+    if ok and typeof(cf) == "CFrame" then return cf end
+    local ok2, piv = pcall(function() return o:GetPivot() end)
+    if ok2 and typeof(piv) == "CFrame" then return piv end
+    return nil
+end
+local function set_cf(o, cf)
+    if not o or not cf then return end
+    local ok = pcall(function() o.CFrame = cf end)
+    if not ok then pcall(function() o:PivotTo(cf) end) end
+end
+local function make_state(o)
+    local cam = get_cam()
+    if not o or not cam then return { has_target = false } end
+    local cf = get_cf(o)
+    if not cf then return { has_target = false } end
+    local pos = cf.Position
+    local okp, sv, von = pcall(function() return cam:WorldToViewportPoint(pos) end)
+    if not okp or not sv then return { has_target = false } end
+    local cam_pos = cam.CFrame.Position
+    local dist = (pos - cam_pos).Magnitude
+    local world_len = math.clamp(dist * 0.16, 1.5, 18)
+    local function proj(v)
+        local ok, p = pcall(function() return cam:WorldToViewportPoint(v) end)
+        if not ok or not p then return 0, 0 end
+        return p.X, p.Y
+    end
+    local x1, y1 = proj(pos + Vector3.new(world_len, 0, 0))
+    local x2, y2 = proj(pos + Vector3.new(0, world_len, 0))
+    local x3, y3 = proj(pos + Vector3.new(0, 0, world_len))
+    local ring_x = {}
+    local ring_y = {}
+    local ring_r = world_len * 1.05
+    for a = 1, 3 do
+        local u, v
+        if a == 1 then
+            u = Vector3.new(0, 1, 0)
+            v = Vector3.new(0, 0, 1)
+        elseif a == 2 then
+            u = Vector3.new(1, 0, 0)
+            v = Vector3.new(0, 0, 1)
+        else
+            u = Vector3.new(1, 0, 0)
+            v = Vector3.new(0, 1, 0)
+        end
+        local rx = {}
+        local ry = {}
+        for i = 0, 15 do
+            local ang = (i / 16.0) * 6.2831853
+            local pt = pos + u * (math.cos(ang) * ring_r) + v * (math.sin(ang) * ring_r)
+            local px, py = proj(pt)
+            rx[#rx + 1] = px
+            ry[#ry + 1] = py
+        end
+        ring_x[a] = rx
+        ring_y[a] = ry
+    end
+    return {
+        has_target = true,
+        class_name = tostring(o.ClassName),
+        sx = sv.X,
+        sy = sv.Y,
+        on = von and sv.Z > 0,
+        x1 = x1, y1 = y1,
+        x2 = x2, y2 = y2,
+        x3 = x3, y3 = y3,
+        ring_x = ring_x,
+        ring_y = ring_y,
+        world_len = world_len,
+    }
+end
+)LUAU";
+
+const char* kToolPollBody = "local inst = ...\nreturn make_state(inst)";
+
+const char* kToolMoveAxisBody =
+    "local inst, axis, delta = ...\n"
+    "local cf = get_cf(inst)\n"
+    "if not cf then return { has_target = false } end\n"
+    "local off\n"
+    "if axis == 1 then off = Vector3.new(delta, 0, 0)\n"
+    "elseif axis == 2 then off = Vector3.new(0, delta, 0)\n"
+    "else off = Vector3.new(0, 0, delta) end\n"
+    "set_cf(inst, CFrame.new(cf.Position + off) * (cf - cf.Position))\n"
+    "return make_state(inst)";
+
+const char* kToolMovePlaneBody =
+    "local inst, dx, dy = ...\n"
+    "local cf = get_cf(inst)\n"
+    "local cam = get_cam()\n"
+    "if not cf or not cam then return { has_target = false } end\n"
+    "local dist = (cf.Position - cam.CFrame.Position).Magnitude\n"
+    "local vh = 1080\n"
+    "local okv, vs = pcall(function() return cam.ViewportSize end)\n"
+    "if okv and vs and vs.Y > 0 then vh = vs.Y end\n"
+    "local fov = math.rad(cam.FieldOfView or 70)\n"
+    "local wpp = 2 * math.tan(fov * 0.5) * dist / vh\n"
+    "local off = cam.CFrame.RightVector * (dx * wpp) + cam.CFrame.UpVector * (-dy * wpp)\n"
+    "set_cf(inst, CFrame.new(cf.Position + off) * (cf - cf.Position))\n"
+    "return make_state(inst)";
+
+const char* kToolRotateBody =
+    "local inst, axis, angle = ...\n"
+    "local cf = get_cf(inst)\n"
+    "if not cf then return { has_target = false } end\n"
+    "local pos = cf.Position\n"
+    "local rot\n"
+    "if axis == 1 then rot = CFrame.Angles(angle, 0, 0)\n"
+    "elseif axis == 2 then rot = CFrame.Angles(0, angle, 0)\n"
+    "else rot = CFrame.Angles(0, 0, angle) end\n"
+    "set_cf(inst, CFrame.new(pos) * rot * (cf - pos))\n"
+    "return make_state(inst)";
+
+const char* kToolScaleBody =
+    "local inst, axis, factor = ...\n"
+    "local ok, size = pcall(function() return inst.Size end)\n"
+    "if ok and typeof(size) == 'Vector3' then\n"
+    "    local sx, sy, sz = size.X, size.Y, size.Z\n"
+    "    if axis == 1 then sx = sx * factor elseif axis == 2 then sy = sy * factor else sz = sz * factor end\n"
+    "    pcall(function() inst.Size = Vector3.new(math.max(0.05, sx), math.max(0.05, sy), math.max(0.05, sz)) end)\n"
+    "end\n"
+    "return make_state(inst)";
+
+const char* kToolPickBody = R"LUAU(
+local mx, my, state = ...
+local cam = get_cam()
+if not cam then return nil, { picked = false } end
+local ok, ray = pcall(function() return cam:ViewportPointToRay(mx, my) end)
+if not ok or not ray then return nil, { picked = false } end
+local found = nil
+pcall(function()
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {}
+    local res = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
+    if res then found = res.Instance end
+end)
+if not found then
+    pcall(function()
+        local part = workspace:FindPartOnRay(Ray.new(ray.Origin, ray.Direction * 5000))
+        if part then found = part end
+    end)
+end
+if not found then return nil, { picked = false } end
+local st = make_state(found)
+st.picked = true
+st.has_target = true
+st.full_name = tostring(found:GetFullName())
+st.class_name = tostring(found.ClassName)
+st.instance_id = 0
+if type(state) == "table" and type(state.ids) == "table" then
+    local id = state.ids[found]
+    if type(id) == "number" then st.instance_id = id end
+end
+return found, st
+)LUAU";
+
+bool tool_push_selected(lua_State* L)
+{
+    lua_pushlightuserdata(L, &g_tool_selected_key);
+    lua_gettable(L, LUA_REGISTRYINDEX);
+    if (lua_type(L, -1) != LUA_TUSERDATA)
+    {
+        lua_pop(L, 1);
+        return false;
+    }
+    return true;
+}
+
+void tool_store_selected(lua_State* L, int idx)
+{
+    idx = lua_absindex(L, idx);
+    lua_pushlightuserdata(L, &g_tool_selected_key);
+    lua_pushvalue(L, idx);
+    lua_settable(L, LUA_REGISTRYINDEX);
+}
+
+void tool_clear_highlight(lua_State* L)
+{
+    const int top = lua_gettop(L);
+    lua_pushlightuserdata(L, &g_tool_highlight_key);
+    lua_gettable(L, LUA_REGISTRYINDEX);
+    if (lua_type(L, -1) == LUA_TUSERDATA)
+    {
+        lua_getfield(L, -1, "Destroy");
+        if (lua_isfunction(L, -1))
+        {
+            lua_pushvalue(L, -2);
+            lua_pcall(L, 1, 0, 0);
+        }
+        else
+        {
+            lua_pop(L, 1);
+        }
+    }
+    lua_pushlightuserdata(L, &g_tool_highlight_key);
+    lua_pushnil(L);
+    lua_settable(L, LUA_REGISTRYINDEX);
+    lua_settop(L, top);
+}
+
+void tool_apply_highlight(lua_State* L, int inst_idx)
+{
+    tool_clear_highlight(L);
+    const int top = lua_gettop(L);
+    inst_idx = lua_absindex(L, inst_idx);
+    static const char* kHighlightScript =
+        "local inst = ...\n"
+        "local ok, hl = pcall(function()\n"
+        "    local h = Instance.new('Highlight')\n"
+        "    h.Name = 'OrionSelection'\n"
+        "    h.Adornee = inst\n"
+        "    h.FillColor = Color3.fromRGB(85, 150, 255)\n"
+        "    h.FillTransparency = 0.72\n"
+        "    h.OutlineColor = Color3.fromRGB(130, 200, 255)\n"
+        "    h.OutlineTransparency = 0\n"
+        "    pcall(function() h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end)\n"
+        "    h.Parent = workspace\n"
+        "    return h\n"
+        "end)\n"
+        "if ok then return hl end\n"
+        "return nil\n";
+    lua_getglobal(L, "loadstring");
+    if (!lua_isfunction(L, -1))
+    {
+        lua_settop(L, top);
+        return;
+    }
+    lua_pushlstring(L, kHighlightScript, strlen(kHighlightScript));
+    lua_pushstring(L, "orion_highlight");
+    if (lua_pcall(L, 2, 1, 0) != LUA_OK || !lua_isfunction(L, -1))
+    {
+        lua_settop(L, top);
+        return;
+    }
+    lua_pushvalue(L, inst_idx);
+    if (lua_pcall(L, 1, 1, 0) != LUA_OK || lua_type(L, -1) != LUA_TUSERDATA)
+    {
+        lua_settop(L, top);
+        return;
+    }
+    lua_pushlightuserdata(L, &g_tool_highlight_key);
+    lua_pushvalue(L, -2);
+    lua_settable(L, LUA_REGISTRYINDEX);
+    lua_settop(L, top);
+}
+
+bool tool_load_script(lua_State* L, int script_id, const char* body)
+{
+    const int top = lua_gettop(L);
+    lua_pushlightuserdata(L, &g_tool_script_keys[script_id]);
+    lua_gettable(L, LUA_REGISTRYINDEX);
+    if (lua_isfunction(L, -1))
+        return true;
+    lua_settop(L, top);
+
+    const std::string source = std::string(kToolLuaHelpers) + body;
+    lua_getglobal(L, "loadstring");
+    if (!lua_isfunction(L, -1))
+    {
+        lua_settop(L, top);
+        return false;
+    }
+    lua_pushlstring(L, source.data(), source.size());
+    lua_pushstring(L, "orion_tool");
+    if (lua_pcall(L, 2, 1, 0) != LUA_OK)
+    {
+        lua_settop(L, top);
+        return false;
+    }
+    if (!lua_isfunction(L, -1))
+    {
+        lua_settop(L, top);
+        return false;
+    }
+    // Cache the compiled chunk in the registry keyed by script slot.
+    lua_pushlightuserdata(L, &g_tool_script_keys[script_id]);
+    lua_pushvalue(L, -2);
+    lua_settable(L, LUA_REGISTRYINDEX);
+    return true;
+}
+
+void tool_read_state(lua_State* L, int idx, tool_overlay_state_t& out)
+{
+    idx = lua_absindex(L, idx);
+    auto get_bool = [&](const char* field) -> bool
+    {
+        lua_getfield(L, idx, field);
+        const bool value = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        return value;
+    };
+    auto get_num = [&](const char* field, float def = 0.0f) -> float
+    {
+        lua_getfield(L, idx, field);
+        const float value = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : def;
+        lua_pop(L, 1);
+        return value;
+    };
+    auto get_str = [&](const char* field) -> std::string
+    {
+        lua_getfield(L, idx, field);
+        std::string value;
+        if (lua_isstring(L, -1))
+        {
+            size_t len = 0;
+            const char* str = lua_tolstring(L, -1, &len);
+            if (str)
+                value.assign(str, len);
+        }
+        lua_pop(L, 1);
+        return value;
+    };
+    out.has_target = get_bool("has_target");
+    out.picked = get_bool("picked");
+    out.on_screen = get_bool("on");
+    out.sx = get_num("sx");
+    out.sy = get_num("sy");
+    out.ax[0] = get_num("x1");
+    out.ay[0] = get_num("y1");
+    out.ax[1] = get_num("x2");
+    out.ay[1] = get_num("y2");
+    out.ax[2] = get_num("x3");
+    out.ay[2] = get_num("y3");
+    out.world_len = get_num("world_len", 1.0f);
+    out.full_name = get_str("full_name");
+    out.class_name = get_str("class_name");
+    lua_getfield(L, idx, "instance_id");
+    out.instance_id = lua_isnumber(L, -1) ? static_cast<uint64_t>(lua_tointeger(L, -1)) : 0;
+    lua_pop(L, 1);
+    for (int a = 0; a < 3; ++a)
+        for (int i = 0; i < 16; ++i)
+        {
+            out.ring_x[a][i] = 0.0f;
+            out.ring_y[a][i] = 0.0f;
+        }
+    auto read_rings = [&](const char* field, float (&dest)[3][16])
+    {
+        lua_getfield(L, idx, field);
+        if (lua_istable(L, -1))
+        {
+            const int table_idx = lua_gettop(L);
+            for (int a = 0; a < 3; ++a)
+            {
+                lua_rawgeti(L, table_idx, a + 1);
+                if (lua_istable(L, -1))
+                {
+                    const int axis_idx = lua_gettop(L);
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        lua_rawgeti(L, axis_idx, i + 1);
+                        if (lua_isnumber(L, -1))
+                            dest[a][i] = static_cast<float>(lua_tonumber(L, -1));
+                        lua_pop(L, 1);
+                    }
+                }
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    };
+    read_rings("ring_x", out.ring_x);
+    read_rings("ring_y", out.ring_y);
+}
+
+void tool_store_state(const tool_overlay_state_t& st)
+{
+    std::lock_guard<std::mutex> lock(g_tool_state_mutex);
+    g_tool_state = st;
+}
+
+void tool_queue_clear_selection()
+{
+    const uint64_t token = g_tool_selection_epoch.fetch_add(1, std::memory_order_relaxed) + 1;
+    {
+        tool_overlay_state_t empty;
+        tool_store_state(empty);
+    }
+    module::core::graphics::ui::c_ui::queue_callback(
+        [token](lua_State* L)
+        {
+            if (g_tool_selection_epoch.load(std::memory_order_relaxed) != token)
+                return;
+            const int top = lua_gettop(L);
+            tool_clear_highlight(L);
+            lua_pushlightuserdata(L, &g_tool_selected_key);
+            lua_pushnil(L);
+            lua_settable(L, LUA_REGISTRYINDEX);
+            lua_settop(L, top);
+        });
+}
+
+
+void tool_queue_select_tree(uint64_t generation, int node_id)
+{
+    g_tool_select_pending.store(true, std::memory_order_relaxed);
+    const uint64_t token = g_tool_selection_epoch.fetch_add(1, std::memory_order_relaxed) + 1;
+    module::core::graphics::ui::c_ui::queue_callback(
+        [generation, node_id, token](lua_State* L)
+        {
+            if (g_tool_selection_epoch.load(std::memory_order_relaxed) != token)
+            {
+                g_tool_select_failed.store(false, std::memory_order_relaxed);
+                g_tool_select_pending.store(false, std::memory_order_release);
+                return;
+            }
+            const int top = lua_gettop(L);
+            bool ok = false;
+            if (explorer_push_ref(L, generation, node_id))
+            {
+                tool_store_selected(L, -1);
+                tool_apply_highlight(L, -1);
+                lua_pop(L, 1);
+                ok = true;
+            }
+            lua_settop(L, top);
+            g_tool_select_failed.store(!ok, std::memory_order_relaxed);
+            g_tool_select_pending.store(false, std::memory_order_release);
+        });
+}
+
+void tool_request_poll()
+{
+    if (g_tool_poll_pending.exchange(true))
+        return;
+    module::core::graphics::ui::c_ui::queue_callback(
+        [](lua_State* L)
+        {
+            const int top = lua_gettop(L);
+            tool_overlay_state_t st;
+            if (tool_push_selected(L))
+            {
+                if (tool_load_script(L, 0, kToolPollBody))
+                {
+                    lua_insert(L, -2);
+                    if (lua_pcall(L, 1, 1, 0) == LUA_OK && lua_istable(L, -1))
+                        tool_read_state(L, -1, st);
+                }
+            }
+            lua_settop(L, top);
+            tool_store_state(st);
+            g_tool_poll_pending.store(false, std::memory_order_release);
+        });
+}
+
+void tool_queue_move_axis(int axis, float delta)
+{
+    module::core::graphics::ui::c_ui::queue_callback(
+        [axis, delta](lua_State* L)
+        {
+            const int top = lua_gettop(L);
+            if (tool_push_selected(L) && tool_load_script(L, 1, kToolMoveAxisBody))
+            {
+                lua_insert(L, -2);
+                lua_pushinteger(L, axis);
+                lua_pushnumber(L, delta);
+                if (lua_pcall(L, 3, 1, 0) == LUA_OK && lua_istable(L, -1))
+                {
+                    tool_overlay_state_t st;
+                    tool_read_state(L, -1, st);
+                    tool_store_state(st);
+                }
+            }
+            lua_settop(L, top);
+        });
+}
+
+void tool_queue_move_plane(float dx, float dy)
+{
+    module::core::graphics::ui::c_ui::queue_callback(
+        [dx, dy](lua_State* L)
+        {
+            const int top = lua_gettop(L);
+            if (tool_push_selected(L) && tool_load_script(L, 2, kToolMovePlaneBody))
+            {
+                lua_insert(L, -2);
+                lua_pushnumber(L, dx);
+                lua_pushnumber(L, dy);
+                if (lua_pcall(L, 3, 1, 0) == LUA_OK && lua_istable(L, -1))
+                {
+                    tool_overlay_state_t st;
+                    tool_read_state(L, -1, st);
+                    tool_store_state(st);
+                }
+            }
+            lua_settop(L, top);
+        });
+}
+
+void tool_queue_rotate(int axis, float angle)
+{
+    module::core::graphics::ui::c_ui::queue_callback(
+        [axis, angle](lua_State* L)
+        {
+            const int top = lua_gettop(L);
+            if (tool_push_selected(L) && tool_load_script(L, 3, kToolRotateBody))
+            {
+                lua_insert(L, -2);
+                lua_pushinteger(L, axis);
+                lua_pushnumber(L, angle);
+                if (lua_pcall(L, 3, 1, 0) == LUA_OK && lua_istable(L, -1))
+                {
+                    tool_overlay_state_t st;
+                    tool_read_state(L, -1, st);
+                    tool_store_state(st);
+                }
+            }
+            lua_settop(L, top);
+        });
+}
+
+void tool_queue_scale(int axis, float factor)
+{
+    module::core::graphics::ui::c_ui::queue_callback(
+        [axis, factor](lua_State* L)
+        {
+            const int top = lua_gettop(L);
+            if (tool_push_selected(L) && tool_load_script(L, 4, kToolScaleBody))
+            {
+                lua_insert(L, -2);
+                lua_pushinteger(L, axis);
+                lua_pushnumber(L, factor);
+                if (lua_pcall(L, 3, 1, 0) == LUA_OK && lua_istable(L, -1))
+                {
+                    tool_overlay_state_t st;
+                    tool_read_state(L, -1, st);
+                    tool_store_state(st);
+                }
+            }
+            lua_settop(L, top);
+        });
+}
+
+void tool_queue_pick(float mx, float my)
+{
+    const uint64_t token = g_tool_selection_epoch.fetch_add(1, std::memory_order_relaxed) + 1;
+    module::core::graphics::ui::c_ui::queue_callback(
+        [mx, my, token](lua_State* L)
+        {
+            if (g_tool_selection_epoch.load(std::memory_order_relaxed) != token)
+                return;
+            const int top = lua_gettop(L);
+            if (tool_load_script(L, 5, kToolPickBody))
+            {
+                lua_pushnumber(L, mx);
+                lua_pushnumber(L, my);
+                explorer_push_instance_state(L);
+                if (lua_pcall(L, 3, 2, 0) == LUA_OK && lua_istable(L, -1))
+                {
+                    tool_overlay_state_t st;
+                    tool_read_state(L, -1, st);
+                    const bool picked = st.picked && lua_type(L, -2) == LUA_TUSERDATA;
+                    if (picked)
+                    {
+                        tool_store_selected(L, -2);
+                        tool_apply_highlight(L, -2);
+                        std::lock_guard<std::mutex> lock(g_tool_pick_mutex);
+                        g_tool_pick_full_name = st.full_name;
+                        g_tool_pick_instance_id = st.instance_id;
+                        ++g_tool_pick_serial;
+                    }
+                    else
+                    {
+                        st.has_target = false;
+                    }
+                    tool_store_state(st);
+                }
+            }
+            lua_settop(L, top);
+        });
+}
+
+void explorer_launch_decompile_thread(std::string bytecode, std::string script_name, std::string tab_name,
+                                      std::string key)
+{
+    std::thread(
+        [bytecode = std::move(bytecode), script_name = std::move(script_name), tab_name = std::move(tab_name),
+         key = std::move(key)]() mutable
+        {
+            const auto start = std::chrono::steady_clock::now();
+            int status = 0;
+            std::string source = Miscellaneous::Tovek::Request(bytecode, script_name, status);
+            const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            explorer_script_result_t result;
+            result.key = key;
+            result.tab_name = tab_name;
+            result.tick = GetTickCount64();
+            if (status == 200)
+            {
+                char header[512];
+                snprintf(header, sizeof(header), "-- Decompiled by Orion in %.1fs\n-- Source: %s\n\n", elapsed,
+                         script_name.c_str());
+                result.source = std::string(header) + source;
+            }
+            else
+            {
+                std::string message = "Decompile failed";
+                if (status > 0)
+                    message += " (HTTP " + std::to_string(status) + ")";
+                message += ": " + source;
+                result.error = message;
+            }
+            std::lock_guard<std::mutex> lock(g_explorer_script_mutex);
+            g_explorer_script_results.push_back(std::move(result));
+        })
+        .detach();
+}
+
+void explorer_request_decompile(uint64_t generation, int node_id, std::string class_name, std::string tab_name,
+                                std::string key, std::string script_path)
+{
+    module::core::graphics::ui::c_ui::queue_callback(
+        [generation, node_id, class_name = std::move(class_name), tab_name = std::move(tab_name),
+         key = std::move(key), script_path = std::move(script_path)](lua_State* L)
+        {
+            const int top = lua_gettop(L);
+            auto finish_error = [&](const std::string& message)
+            {
+                explorer_script_result_t result;
+                result.key = key;
+                result.error = message;
+                result.tick = GetTickCount64();
+                std::lock_guard<std::mutex> lock(g_explorer_script_mutex);
+                g_explorer_script_results.push_back(std::move(result));
+            };
+            if (!explorer_push_ref(L, generation, node_id))
+            {
+                finish_error("Instance is no longer available");
+                lua_settop(L, top);
+                return;
+            }
+
+            if (explorer_is_script_container(class_name))
+            {
+                struct child_job_t
+                {
+                    std::string bytecode;
+                    std::string full_name;
+                    std::string name;
+                };
+                std::vector<child_job_t> jobs;
+                lua_getfield(L, -1, "GetDescendants");
+                if (lua_isfunction(L, -1))
+                {
+                    lua_pushvalue(L, -2);
+                    const int status = lua_pcall(L, 1, 1, 0);
+                    if (status == LUA_OK && lua_istable(L, -1))
+                    {
+                        const int table_idx = lua_gettop(L);
+                        const int count = static_cast<int>(lua_objlen(L, table_idx));
+                        for (int i = 1; i <= count && jobs.size() < 16; ++i)
+                        {
+                            lua_rawgeti(L, table_idx, i);
+                            std::string cls;
+                            lua_getfield(L, -1, "ClassName");
+                            if (lua_isstring(L, -1))
+                            {
+                                size_t len = 0;
+                                const char* str = lua_tolstring(L, -1, &len);
+                                if (str)
+                                    cls.assign(str, len);
+                            }
+                            lua_pop(L, 1);
+                            if (!explorer_is_script_class(cls))
+                            {
+                                lua_pop(L, 1);
+                                continue;
+                            }
+                            void** ud = static_cast<void**>(lua_touserdata(L, -1));
+                            const uintptr_t ptr = (ud && *ud) ? reinterpret_cast<uintptr_t>(*ud) : 0;
+                            std::string bytecode;
+                            bool read = false;
+                            if (ptr)
+                            {
+                                try
+                                {
+                                    read = Script::FetchBytecode(ptr, cls == "ModuleScript", bytecode);
+                                }
+                                catch (...)
+                                {
+                                    read = false;
+                                }
+                            }
+                            std::string full_name;
+                            std::string name;
+                            lua_getfield(L, -1, "Name");
+                            if (lua_isstring(L, -1))
+                            {
+                                size_t len = 0;
+                                const char* str = lua_tolstring(L, -1, &len);
+                                if (str)
+                                    name.assign(str, len);
+                            }
+                            lua_pop(L, 1);
+                            lua_getfield(L, -1, "GetFullName");
+                            if (lua_isfunction(L, -1))
+                            {
+                                lua_pushvalue(L, -2);
+                                if (lua_pcall(L, 1, 1, 0) == LUA_OK && lua_isstring(L, -1))
+                                {
+                                    size_t len = 0;
+                                    const char* str = lua_tolstring(L, -1, &len);
+                                    if (str)
+                                        full_name.assign(str, len);
+                                }
+                                lua_pop(L, 1);
+                            }
+                            else
+                            {
+                                lua_pop(L, 1);
+                            }
+                            lua_pop(L, 1);
+                            if (read && !bytecode.empty())
+                            {
+                                if (name.empty())
+                                    name = cls;
+                                if (full_name.empty())
+                                    full_name = script_path + "." + name;
+                                child_job_t job;
+                                job.bytecode = std::move(bytecode);
+                                job.full_name = std::move(full_name);
+                                job.name = std::move(name);
+                                jobs.push_back(std::move(job));
+                            }
+                        }
+                        lua_pop(L, 1);
+                    }
+                    else
+                    {
+                        lua_pop(L, 1);
+                    }
+                }
+                else
+                {
+                    lua_pop(L, 1);
+                }
+                lua_settop(L, top);
+                if (jobs.empty())
+                {
+                    finish_error("No scripts found inside " + script_path);
+                    return;
+                }
+                for (auto& job : jobs)
+                {
+                    std::string child_key = job.full_name;
+                    std::string child_script = job.full_name;
+                    std::string child_tab = job.name + ".lua";
+                    explorer_launch_decompile_thread(std::move(job.bytecode), std::move(child_script),
+                                                     std::move(child_tab), std::move(child_key));
+                }
+                explorer_script_result_t cleanup;
+                cleanup.key = key;
+                cleanup.cleanup_only = true;
+                cleanup.tick = GetTickCount64();
+                {
+                    std::lock_guard<std::mutex> lock(g_explorer_script_mutex);
+                    g_explorer_script_results.push_back(std::move(cleanup));
+                }
+                return;
+            }
+
+            void** userdata = static_cast<void**>(lua_touserdata(L, -1));
+            if (!userdata || !*userdata)
+            {
+                finish_error("Invalid script instance");
+                lua_settop(L, top);
+                return;
+            }
+            const uintptr_t script = reinterpret_cast<uintptr_t>(*userdata);
+            std::string bytecode;
+            bool read = false;
+            try
+            {
+                read = Script::FetchBytecode(script, class_name == "ModuleScript", bytecode);
+            }
+            catch (...)
+            {
+                read = false;
+            }
+            lua_settop(L, top);
+            if (!read || bytecode.empty())
+            {
+                finish_error("Could not read script bytecode");
+                return;
+            }
+            explorer_launch_decompile_thread(std::move(bytecode), std::move(script_path), std::move(tab_name),
+                                             std::move(key));
+        });
+}
+
+ImU32 tree_class_color(const std::string& cls)
+{
+    auto has = [&](const char* needle) { return cls.find(needle) != std::string::npos; };
+    if (cls == "DataModel")
+        return IM_COL32(224, 226, 232, 255);
+    if (has("Script"))
+        return IM_COL32(248, 109, 124, 255);
+    if (has("Gui") || has("Frame") || has("Button") || has("Label") || has("TextBox") || has("Image") || has("Screen"))
+        return IM_COL32(173, 241, 149, 255);
+    if (has("Value") || has("Number") || has("String"))
+        return IM_COL32(201, 184, 255, 255);
+    if (has("Part") || has("Mesh") || has("Wedge") || has("Union") || has("Spawn"))
+        return IM_COL32(255, 198, 0, 255);
+    if (has("Service") || has("Storage") || has("Provider") || cls == "Workspace" || cls == "Players" ||
+        cls == "Teams" || cls == "Lighting" || cls == "Camera" || cls == "Folder" || cls == "Model" ||
+        cls == "Terrain" || cls == "ReplicatedFirst" || cls == "StarterGui" || cls == "StarterPack")
+        return IM_COL32(132, 214, 247, 255);
+    return IM_COL32(180, 186, 200, 255);
+}
+
+void draw_tree_icon(ImDrawList* dl, ImVec2 center, float size, const std::string& cls, float scale)
+{
+    const ImU32 color = tree_class_color(cls);
+    const ImVec2 a(center.x - size * 0.5f, center.y - size * 0.5f);
+    const ImVec2 b(center.x + size * 0.5f, center.y + size * 0.5f);
+    dl->AddRectFilled(a, b, with_alpha(color, 0.13f), 5.0f * scale);
+    dl->AddRect(a, b, with_alpha(color, 0.42f), 5.0f * scale, 0, 1.0f * scale);
+
+    auto has = [&](const char* needle) { return cls.find(needle) != std::string::npos; };
+    const float h = size * 0.22f;
+    if (has("Script"))
+    {
+        dl->AddLine(ImVec2(center.x - h * 0.45f, center.y - h * 0.65f), ImVec2(center.x - h * 1.05f, center.y), color,
+                    1.35f * scale);
+        dl->AddLine(ImVec2(center.x - h * 1.05f, center.y), ImVec2(center.x - h * 0.45f, center.y + h * 0.65f), color,
+                    1.35f * scale);
+        dl->AddLine(ImVec2(center.x + h * 0.45f, center.y - h * 0.65f), ImVec2(center.x + h * 1.05f, center.y), color,
+                    1.35f * scale);
+        dl->AddLine(ImVec2(center.x + h * 1.05f, center.y), ImVec2(center.x + h * 0.45f, center.y + h * 0.65f), color,
+                    1.35f * scale);
+    }
+    else if (has("Texture") || has("Image") || has("Decal"))
+    {
+        dl->AddRect(ImVec2(center.x - h * 0.95f, center.y - h * 0.8f),
+                    ImVec2(center.x + h * 0.95f, center.y + h * 0.8f), color, 1.5f * scale, 0, 1.3f * scale);
+        dl->AddCircleFilled(ImVec2(center.x - h * 0.35f, center.y - h * 0.3f), h * 0.25f, color);
+    }
+    else if (has("Part") || has("Mesh") || has("Wedge") || has("Union") || has("Spawn"))
+    {
+        dl->AddRect(ImVec2(center.x - h * 0.8f, center.y - h * 0.8f), ImVec2(center.x + h * 0.8f, center.y + h * 0.8f),
+                    color, 1.5f * scale, 0, 1.3f * scale);
+        dl->AddLine(ImVec2(center.x - h * 0.8f, center.y), ImVec2(center.x + h * 0.8f, center.y), color, 1.1f * scale);
+    }
+    else if (has("Service") || has("Storage") || has("Provider") || cls == "Workspace" || cls == "Players" ||
+             cls == "Teams" || cls == "Lighting" || cls == "Camera" || cls == "Folder" || cls == "Model" ||
+             cls == "Terrain" || cls == "DataModel")
+    {
+        draw_vec_icon(dl, vec_icon::folder, center, size * 0.56f, color);
+    }
+    else
+    {
+        dl->AddCircleFilled(center, h * 0.78f, color);
+    }
+}
+
+std::string tree_format_count(size_t count)
+{
+    if (count >= 1000000)
+        return std::to_string(count / 1000000) + "." + std::to_string((count / 100000) % 10) + "m";
+    if (count >= 1000)
+        return std::to_string(count / 1000) + "." + std::to_string((count / 100) % 10) + "k";
+    return std::to_string(count);
+}
+
+bool tree_matches_filter(const tree_node_t& node, const char* filter)
+{
+    return contains_icase(node.name, filter) || contains_icase(node.class_name, filter);
+}
+ImFont* explorer_title_font()
+{
+    auto& fonts = ImGui::GetIO().Fonts->Fonts;
+    if (fonts.Size > 4 && fonts[4])
+        return fonts[4];
+    if (fonts.Size > 2 && fonts[2])
+        return fonts[2];
+    return ImGui::GetFont();
+}
+
+ImFont* explorer_body_font()
+{
+    auto& fonts = ImGui::GetIO().Fonts->Fonts;
+    if (fonts.Size > 5 && fonts[5])
+        return fonts[5];
+    return ImGui::GetFont();
+}
+
+ImFont* explorer_window_mono_font()
+{
+    auto& fonts = ImGui::GetIO().Fonts->Fonts;
+    if (fonts.Size > 6 && fonts[6])
+        return fonts[6];
+    if (fonts.Size > 1 && fonts[1])
+        return fonts[1];
+    return ImGui::GetFont();
+}
+
+float tool_dist_point_segment(ImVec2 p, ImVec2 a, ImVec2 b)
+{
+    const float abx = b.x - a.x;
+    const float aby = b.y - a.y;
+    const float len2 = abx * abx + aby * aby;
+    if (len2 <= 0.0001f)
+    {
+        const float dx = p.x - a.x;
+        const float dy = p.y - a.y;
+        return std::sqrt(dx * dx + dy * dy);
+    }
+    float t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2;
+    t = ImClamp(t, 0.0f, 1.0f);
+    const float cx = a.x + abx * t;
+    const float cy = a.y + aby * t;
+    const float dx = p.x - cx;
+    const float dy = p.y - cy;
+    return std::sqrt(dx * dx + dy * dy);
+}
+
+int tree_find_by_instance_id(const tree_snapshot_t& snapshot, uint64_t instance_id)
+{
+    if (!snapshot.valid || instance_id == 0)
+        return -1;
+    for (int i = 0; i < static_cast<int>(snapshot.nodes.size()); ++i)
+        if (snapshot.nodes[i].instance_id == instance_id)
+            return i;
+    return -1;
+}
+
+int tree_find_by_full_name(const tree_snapshot_t& snapshot, const std::string& full_name)
+{
+    if (!snapshot.valid || full_name.empty())
+        return -1;
+    std::vector<int> chain;
+    std::string path;
+    for (int i = 1; i < static_cast<int>(snapshot.nodes.size()); ++i)
+    {
+        chain.clear();
+        int cur = i;
+        while (cur > 0 && cur < static_cast<int>(snapshot.nodes.size()))
+        {
+            chain.push_back(cur);
+            cur = snapshot.nodes[cur].parent;
+        }
+        std::reverse(chain.begin(), chain.end());
+        path.clear();
+        for (size_t n = 0; n < chain.size(); ++n)
+        {
+            if (n > 0)
+                path.push_back('.');
+            path += snapshot.nodes[chain[n]].name;
+        }
+        if (path == full_name)
+            return i;
+    }
+    return -1;
+}
+
+void draw_tool_icon(ImDrawList* dl, int tool, ImVec2 c, float s, ImU32 col)
+{
+    const float h = s * 0.5f;
+    if (tool == 0)
+    {
+        dl->AddTriangleFilled(ImVec2(c.x - h * 0.55f, c.y - h * 0.85f),
+                              ImVec2(c.x - h * 0.55f, c.y + h * 0.50f),
+                              ImVec2(c.x + h * 0.20f, c.y - h * 0.10f), col);
+        dl->AddLine(ImVec2(c.x - h * 0.10f, c.y + h * 0.10f),
+                    ImVec2(c.x + h * 0.32f, c.y + h * 0.85f), col, 1.9f);
+    }
+    else if (tool == 1)
+    {
+        const float t = 1.7f;
+        dl->AddLine(ImVec2(c.x - h * 0.85f, c.y), ImVec2(c.x + h * 0.85f, c.y), col, t);
+        dl->AddLine(ImVec2(c.x, c.y - h * 0.85f), ImVec2(c.x, c.y + h * 0.85f), col, t);
+        const float a = h * 0.32f;
+        const float ah = h * 0.85f;
+        dl->AddLine(ImVec2(c.x - ah, c.y), ImVec2(c.x - ah + a, c.y - a), col, t);
+        dl->AddLine(ImVec2(c.x - ah, c.y), ImVec2(c.x - ah + a, c.y + a), col, t);
+        dl->AddLine(ImVec2(c.x + ah, c.y), ImVec2(c.x + ah - a, c.y - a), col, t);
+        dl->AddLine(ImVec2(c.x + ah, c.y), ImVec2(c.x + ah - a, c.y + a), col, t);
+        dl->AddLine(ImVec2(c.x, c.y - ah), ImVec2(c.x - a, c.y - ah + a), col, t);
+        dl->AddLine(ImVec2(c.x, c.y - ah), ImVec2(c.x + a, c.y - ah + a), col, t);
+        dl->AddLine(ImVec2(c.x, c.y + ah), ImVec2(c.x - a, c.y + ah - a), col, t);
+        dl->AddLine(ImVec2(c.x, c.y + ah), ImVec2(c.x + a, c.y + ah - a), col, t);
+    }
+    else if (tool == 2)
+    {
+        const float r = h * 0.72f;
+        const float t = 1.8f;
+        ImVec2 prev(c.x + r, c.y);
+        for (int i = 1; i <= 12; ++i)
+        {
+            const float ang = (static_cast<float>(i) / 14.0f) * 6.2831853f - 1.1f;
+            const ImVec2 p(c.x + std::cos(ang) * r, c.y + std::sin(ang) * r);
+            if (i >= 2)
+                dl->AddLine(prev, p, col, t);
+            prev = p;
+        }
+        const ImVec2 tip(c.x + std::cos(6.2831853f - 1.1f) * r, c.y + std::sin(6.2831853f - 1.1f) * r);
+        dl->AddTriangleFilled(ImVec2(tip.x - h * 0.42f, tip.y + h * 0.02f),
+                              ImVec2(tip.x + h * 0.34f, tip.y - h * 0.14f),
+                              ImVec2(tip.x + h * 0.02f, tip.y + h * 0.42f), col);
+    }
+    else
+    {
+        const float r = h * 0.72f;
+        const float t = 1.7f;
+        dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), col, t);
+        dl->AddLine(ImVec2(c.x + r, c.y - r), ImVec2(c.x + r - h * 0.42f, c.y - r + h * 0.16f), col, t);
+        dl->AddLine(ImVec2(c.x + r, c.y - r), ImVec2(c.x + r - h * 0.16f, c.y - r + h * 0.42f), col, t);
+        dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x - r + h * 0.42f, c.y + r - h * 0.16f), col, t);
+        dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x - r + h * 0.16f, c.y + r - h * 0.42f), col, t);
+    }
+}
+
+bool explorer_tool_button(const char* id, const char* label, int icon_tool, bool active, float scale)
+{
+    using namespace ImGui;
+    ImDrawList* dl = GetWindowDrawList();
+    const ImVec2 p = GetCursorScreenPos();
+    const float icon_sz = 16.0f * scale;
+    const float pad = 11.0f * scale;
+    const float gap = 7.0f * scale;
+    const float h = 30.0f * scale;
+    const ImVec2 ts = CalcTextSize(label);
+    const float w = pad * 2.0f + icon_sz + gap + ts.x;
+    const bool clicked = InvisibleButton(id, ImVec2(w, h));
+    const bool hovered = IsItemHovered();
+    const float t = smooth_value(id, hovered ? 1.0f : 0.0f, 20.0f);
+    const float round = 8.0f * scale;
+    if (active)
+    {
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(255, 255, 255, 24), round);
+        dl->AddRect(p, ImVec2(p.x + w, p.y + h), kBorderStrong, round);
+    }
+    else if (t > 0.01f)
+    {
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(255, 255, 255, static_cast<int>(10 * t)), round);
+    }
+    const ImU32 fg = active ? kTextPrimary : mix_color(kTextSecondary, kTextPrimary, t);
+    draw_tool_icon(dl, icon_tool, ImVec2(p.x + pad + icon_sz * 0.5f, p.y + h * 0.5f), icon_sz, fg);
+    dl->AddText(ImVec2(p.x + pad + icon_sz + gap, p.y + (h - ts.y) * 0.5f), fg, label);
+    return clicked;
+}
+
+float draw_window_header(const char* drag_id, const std::string& title, const std::string& subtitle,
+                         const std::string& icon_class, bool lua_icon, float scale, bool* out_close)
+{
+    using namespace ImGui;
+    ImDrawList* dl = GetWindowDrawList();
+    const ImVec2 wp = GetWindowPos();
+    const ImVec2 ws = GetWindowSize();
+    const float h = 52.0f * scale;
+    const float round = 12.0f * scale;
+    dl->AddRectFilled(wp, ImVec2(wp.x + ws.x, wp.y + h), IM_COL32(24, 24, 29, 255), round,
+                      ImDrawFlags_RoundCornersTop);
+    dl->AddRectFilledMultiColor(ImVec2(wp.x + round, wp.y + 1.0f), ImVec2(wp.x + ws.x - round, wp.y + 2.0f),
+                                IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 26),
+                                IM_COL32(255, 255, 255, 26), IM_COL32(255, 255, 255, 0));
+    dl->AddLine(ImVec2(wp.x, wp.y + h - 0.5f), ImVec2(wp.x + ws.x, wp.y + h - 0.5f), kBorder, 1.0f);
+
+    const float close_sz = 28.0f * scale;
+    const float close_pad = 10.0f * scale;
+    SetCursorScreenPos(wp);
+    InvisibleButton(drag_id, ImVec2(ImMax(20.0f * scale, ws.x - (close_sz + close_pad * 2.0f)), h));
+    if (IsItemActive() && IsMouseDragging(ImGuiMouseButton_Left))
+    {
+        const ImVec2 delta = GetIO().MouseDelta;
+        ImVec2 pos = GetWindowPos();
+        pos.x += delta.x;
+        pos.y += delta.y;
+        const ImGuiViewport* vp = GetMainViewport();
+        pos.x = ImClamp(pos.x, vp->WorkPos.x - ws.x + 90.0f * scale, vp->WorkPos.x + vp->WorkSize.x - 90.0f * scale);
+        pos.y = ImClamp(pos.y, vp->WorkPos.y, vp->WorkPos.y + vp->WorkSize.y - 44.0f * scale);
+        SetWindowPos(pos);
+    }
+
+    const ImVec2 icon_c(ImVec2(wp.x + 25.0f * scale, wp.y + h * 0.5f));
+    if (lua_icon)
+        draw_lua_logo(dl, icon_c, 8.5f * scale, kTextPrimary);
+    else
+        draw_tree_icon(dl, icon_c, 24.0f * scale, icon_class, scale);
+
+    ImFont* title_font = explorer_title_font();
+    const float title_sz = title_font->FontSize;
+    const float tx = wp.x + 46.0f * scale;
+    const float tr = wp.x + ws.x - (close_sz + close_pad * 2.0f);
+    dl->PushClipRect(ImVec2(tx, wp.y + 1.0f * scale), ImVec2(tr, wp.y + h), true);
+    dl->AddText(title_font, title_sz, ImVec2(tx, wp.y + 5.0f * scale), kTextPrimary, title.c_str());
+    if (!subtitle.empty())
+        dl->AddText(GetFont(), 11.5f * scale, ImVec2(tx, wp.y + 29.0f * scale), kTextMuted, subtitle.c_str());
+    dl->PopClipRect();
+
+    const ImVec2 cp(wp.x + ws.x - close_pad - close_sz, wp.y + (h - close_sz) * 0.5f);
+    SetCursorScreenPos(cp);
+    PushID("##floating_window_close");
+    const bool close_clicked = InvisibleButton("##close_btn", ImVec2(close_sz, close_sz));
+    const bool close_hovered = IsItemHovered();
+    PopID();
+    if (close_hovered)
+    {
+        dl->AddRectFilled(cp, ImVec2(cp.x + close_sz, cp.y + close_sz), IM_COL32(146, 52, 52, 210), 7.0f * scale);
+        dl->AddRect(cp, ImVec2(cp.x + close_sz, cp.y + close_sz), IM_COL32(230, 100, 100, 160), 7.0f * scale);
+    }
+    draw_vec_icon(dl, vec_icon::close, ImVec2(cp.x + close_sz * 0.5f, cp.y + close_sz * 0.5f), 10.0f * scale,
+                  close_hovered ? IM_COL32(255, 210, 210, 255) : kTextSecondary);
+    if (out_close)
+        *out_close = close_clicked;
+    return h;
+}
+
+bool explorer_context_menu(const tree_node_t& node, float scale, std::string& selected_path, uint64_t generation,
+                           int node_id)
+{
+    using namespace ImGui;
+    const float pad = 8.0f * scale;
+    const float item_w = 208.0f * scale;
+    PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+    PushStyleVar(ImGuiStyleVar_PopupRounding, 10.0f * scale);
+    PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+    PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 2.0f * scale));
+    PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.066f, 0.066f, 0.078f, 1.0f));
+    PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.24f, 0.28f, 1.0f));
+    PushStyleColor(ImGuiCol_Text, ImVec4(0.88f, 0.89f, 0.93f, 1.0f));
+    bool open = BeginPopupContextItem("##explorer_row_ctx");
+    if (open)
+    {
+        ImDrawList* dl = GetWindowDrawList();
+        ImFont* bold = GetIO().Fonts->Fonts.Size > 2 ? GetIO().Fonts->Fonts[2] : GetFont();
+        const float head_h = 42.0f * scale;
+        ImVec2 p = GetCursorScreenPos();
+        dl->PushClipRect(ImVec2(p.x, p.y), ImVec2(p.x + item_w, p.y + head_h), true);
+        dl->AddText(bold, 13.0f * scale, ImVec2(p.x + 4.0f * scale, p.y + 2.0f * scale), kTextPrimary,
+                    node.name.c_str());
+        dl->AddText(GetFont(), 10.5f * scale, ImVec2(p.x + 4.0f * scale, p.y + 21.0f * scale), kTextMuted,
+                    node.class_name.c_str());
+        dl->PopClipRect();
+        Dummy(ImVec2(item_w, head_h));
+        p = GetCursorScreenPos();
+        dl->AddLine(ImVec2(p.x + 2.0f * scale, p.y + 2.0f * scale),
+                    ImVec2(p.x + item_w - 2.0f * scale, p.y + 2.0f * scale), IM_COL32(255, 255, 255, 22), 1.0f);
+        Dummy(ImVec2(item_w, 7.0f * scale));
+
+        auto item = [&](const char* id, const char* label, vec_icon icon, bool danger = false) -> bool
+        {
+            const float h = 30.0f * scale;
+            ImVec2 ip = GetCursorScreenPos();
+            const bool clicked = InvisibleButton(id, ImVec2(item_w, h));
+            const bool hovered = IsItemHovered();
+            if (hovered)
+            {
+                if (danger)
+                {
+                    dl->AddRectFilled(ip, ImVec2(ip.x + item_w, ip.y + h), IM_COL32(132, 42, 42, 165),
+                                      6.0f * scale);
+                    dl->AddRect(ip, ImVec2(ip.x + item_w, ip.y + h), IM_COL32(215, 82, 82, 160), 6.0f * scale);
+                }
+                else
+                {
+                    dl->AddRectFilled(ip, ImVec2(ip.x + item_w, ip.y + h), IM_COL32(255, 255, 255, 16),
+                                      6.0f * scale);
+                    dl->AddRect(ip, ImVec2(ip.x + item_w, ip.y + h), IM_COL32(255, 255, 255, 26), 6.0f * scale);
+                }
+            }
+            const ImU32 tint = danger
+                                   ? (hovered ? IM_COL32(255, 180, 180, 255) : IM_COL32(238, 112, 112, 255))
+                                   : (hovered ? kTextPrimary : kTextSecondary);
+            draw_vec_icon(dl, icon, ImVec2(ip.x + 16.0f * scale, ip.y + h * 0.5f), 12.0f * scale, tint);
+            dl->AddText(ImVec2(ip.x + 32.0f * scale, ip.y + (h - GetFontSize()) * 0.5f), tint, label);
+            return clicked;
+        };
+
+        if (item("##ctx_props", "Properties", vec_icon::settings))
+        {
+            selected_path = node.path;
+            bool found = false;
+            for (auto& win : g_property_windows)
+                if (win.path == node.path)
+                {
+                    win.open = true;
+                    win.focus = true;
+                    win.lua_path = node.lua_path;
+                    found = true;
+                    break;
+                }
+            if (!found)
+            {
+                static int next_property_window_id = 1;
+                g_property_windows.emplace_back(node.path, next_property_window_id++);
+                g_property_windows.back().focus = true;
+                g_property_windows.back().lua_path = node.lua_path;
+            }
+            g_property_window_count.store(static_cast<int>(g_property_windows.size()),
+                                          std::memory_order_relaxed);
+            CloseCurrentPopup();
+        }
+        if ((explorer_is_script_class(node.class_name) || explorer_is_script_container(node.class_name)) &&
+            item("##ctx_decompile", "Decompile", vec_icon::browse))
+        {
+            selected_path = node.path;
+            if (g_explorer_decompiling.insert(node.path).second)
+            {
+                const std::string tab_name = (node.name.empty() ? node.class_name : node.name) + ".lua";
+                explorer_request_decompile(generation, node_id, node.class_name, tab_name, node.path, node.lua_path);
+            }
+            CloseCurrentPopup();
+        }
+        if (item("##ctx_copy_path", "Copy path", vec_icon::copy))
+        {
+            SetClipboardText(node.lua_path.c_str());
+            CloseCurrentPopup();
+        }
+        if (item("##ctx_copy_name", "Copy name", vec_icon::copy))
+        {
+            SetClipboardText(node.name.c_str());
+            CloseCurrentPopup();
+        }
+        if (item("##ctx_copy_class", "Copy class", vec_icon::copy))
+        {
+            SetClipboardText(node.class_name.c_str());
+            CloseCurrentPopup();
+        }
+        if (node.parent >= 0)
+        {
+            ImVec2 sp = GetCursorScreenPos();
+            dl->AddLine(ImVec2(sp.x + 2.0f * scale, sp.y + 3.0f * scale),
+                        ImVec2(sp.x + item_w - 2.0f * scale, sp.y + 3.0f * scale), IM_COL32(255, 255, 255, 22),
+                        1.0f);
+            Dummy(ImVec2(item_w, 7.0f * scale));
+            if (item("##ctx_delete", "Delete", vec_icon::close, true))
+            {
+                auto is_same_or_descendant = [&](const std::string& lua_path) -> bool
+                {
+                    if (lua_path == node.lua_path)
+                        return true;
+                    if (lua_path.size() <= node.lua_path.size() ||
+                        lua_path.compare(0, node.lua_path.size(), node.lua_path) != 0)
+                        return false;
+                    const char sep = lua_path[node.lua_path.size()];
+                    return sep == '.' || sep == '[';
+                };
+                for (size_t i = 0; i < g_property_windows.size();)
+                {
+                    if (is_same_or_descendant(g_property_windows[i].lua_path))
+                    {
+                        g_property_windows.erase(g_property_windows.begin() + static_cast<std::ptrdiff_t>(i));
+                        continue;
+                    }
+                    ++i;
+                }
+                g_property_window_count.store(static_cast<int>(g_property_windows.size()),
+                                              std::memory_order_relaxed);
+                if (selected_path == node.path)
+                    selected_path.clear();
+                explorer_queue_delete(generation, node_id, node.name);
+                CloseCurrentPopup();
+            }
+        }
+        EndPopup();
+    }
+    PopStyleColor(3);
+    PopStyleVar(4);
+    return open;
+}} // namespace
+
+bool module::core::graphics::ui::c_ui::has_persistent_overlay()
+{
+    const bool gizmo_tool = g_editor_tool == editor_tool_t::move || g_editor_tool == editor_tool_t::rotate ||
+                            g_editor_tool == editor_tool_t::scale;
+    return gizmo_tool || g_property_window_count.load(std::memory_order_relaxed) > 0 ||
+           g_script_window_count.load(std::memory_order_relaxed) > 0;
+}
+
+bool module::core::graphics::ui::c_ui::floating_window_focused()
+{
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (!ctx || !ctx->NavWindow || !ctx->NavWindow->Name)
+        return false;
+    const char* name = ctx->NavWindow->Name;
+    return std::strstr(name, "###orion_property_") != nullptr || std::strstr(name, "###orion_script_") != nullptr;
+}
 
 void module::core::graphics::ui::c_ui::draw()
 {
@@ -3332,7 +5731,8 @@ void module::core::graphics::ui::c_ui::draw()
     ui_alpha += (fade_target - ui_alpha) * ImMin(1.0f, fade_dt * 16.0f);
     if (ImFabs(fade_target - ui_alpha) < 0.003f)
         ui_alpha = fade_target;
-    if (ui_alpha <= 0.001f && !c_graphics::show_ui)
+    const bool main_panel_visible = c_graphics::show_ui || ui_alpha > 0.001f;
+    if (!main_panel_visible && !has_persistent_overlay())
         return;
 
     // Drain any files opened from the background Win32 file dialog.
@@ -3346,7 +5746,7 @@ void module::core::graphics::ui::c_ui::draw()
             add_tab(f.name, f.content);
     }
 
-    static int active_view = 0;               // 0 = Editor, 1 = Output, 2 = Settings, 3 = Script Browser, 4 = Instances
+    static int active_view = 0; // 0 Editor, 1 Output, 2 Settings, 3 Script Browser, 4 Instances, 5 Explorer
     static size_t instances_batch_offset = 0; // 0 = latest dispatch batch
     static bool auto_scroll = true;
     static char log_filter[64] = "";
@@ -3356,6 +5756,69 @@ void module::core::graphics::ui::c_ui::draw()
     static bool browser_scroll_reset = false;
     static std::vector<explorer_entry_t> cached_scripts;
     static auto last_scan = std::chrono::steady_clock::time_point{};
+
+    // Open scripts decompiled from the Explorer tree in separate windows.
+    {
+        std::deque<explorer_script_result_t> results;
+        {
+            std::lock_guard<std::mutex> lock(g_explorer_script_mutex);
+            results.swap(g_explorer_script_results);
+        }
+        for (auto& result : results)
+        {
+            g_explorer_decompiling.erase(result.key);
+            if (result.cleanup_only)
+                continue;
+            if (!result.error.empty())
+            {
+                queue_toast("Explorer", result.error);
+                continue;
+            }
+            script_viewer_window_t* existing = nullptr;
+            for (auto& win : g_script_windows)
+                if (win.key == result.key)
+                {
+                    existing = &win;
+                    break;
+                }
+            if (existing)
+            {
+                existing->title = result.tab_name;
+                existing->editor.SetText(result.source);
+                existing->open = true;
+                existing->focus = true;
+            }
+            else
+            {
+                static int next_script_window_id = 1;
+                g_script_windows.emplace_back(result.tab_name, result.key, next_script_window_id++);
+                auto& win = g_script_windows.back();
+                apply_oled_lua_palette(win.editor);
+                win.editor.SetText(result.source);
+                win.focus = true;
+            }
+            queue_toast("Explorer", "Opened " + result.tab_name);
+        }
+    }
+
+    static uint64_t last_explorer_request_tick = 0;
+    // Only scan the full DataModel while the Explorer tab is actually visible.
+    // When the UI is hidden (or another tab is open) the cached snapshot stays
+    // valid, so we avoid needless full-tree scans that stall the game thread.
+    if (c_graphics::show_ui && active_view == 5)
+    {
+        const uint64_t explorer_now = GetTickCount64();
+        if (!g_tree_refresh_pending.load(std::memory_order_acquire))
+        {
+            auto snap_now = tree_get_snapshot();
+            const bool force_refresh = g_tree_force_refresh.exchange(false);
+            if (force_refresh || !snap_now || explorer_now - last_explorer_request_tick > 3500)
+            {
+                last_explorer_request_tick = explorer_now;
+                tree_request_refresh();
+            }
+        }
+    }
 
     const auto now = std::chrono::steady_clock::now();
     if (cached_scripts.empty() || now - last_scan > std::chrono::seconds(1))
@@ -3401,6 +5864,8 @@ void module::core::graphics::ui::c_ui::draw()
     }
     SetNextWindowPos(drag_current, ImGuiCond_Always);
 
+    if (main_panel_visible)
+    {
     PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -3408,7 +5873,8 @@ void module::core::graphics::ui::c_ui::draw()
 
     if (Begin("##orion_root", nullptr,
               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
-                  ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoResize))
+                  ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoResize |
+                  ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBringToFrontOnFocus))
     {
         ImDrawList* dl = GetWindowDrawList();
         const ImVec2 origin = GetWindowPos();
@@ -3462,26 +5928,26 @@ void module::core::graphics::ui::c_ui::draw()
             }
 
             // Center navigation: capsule with a sliding active pill.
-            const char* nav_labels[5] = {"Editor", "Output", "Scripts", "Settings", "Instances"};
-            const int nav_views[5] = {0, 1, 3, 2, 4};
+            const char* nav_labels[6] = {"Editor", "Output", "Scripts", "Explorer", "Settings", "Instances"};
+            const int nav_views[6] = {0, 1, 3, 5, 2, 4};
             const float nav_h = 32.0f * scale;
             const float nav_pad = 4.0f * scale;
             const float nav_gap = 2.0f * scale;
-            float nav_w[5];
-            float nav_starts[5];
+            float nav_w[6];
+            float nav_starts[6];
             float nav_inner = 0.0f;
-            for (int i = 0; i < 5; ++i)
+            for (int i = 0; i < 6; ++i)
             {
                 nav_w[i] = nav_btn_width(nav_labels[i], scale);
                 nav_inner += nav_w[i];
             }
-            nav_inner += nav_gap * 4.0f;
+            nav_inner += nav_gap * 5.0f;
             const float nav_total = nav_inner + nav_pad * 2.0f;
             const float nav_x = origin.x + (size.x - nav_total) * 0.5f;
             const float nav_y = origin.y + (topbar_h - nav_h) * 0.5f;
             {
                 float cx = nav_x + nav_pad;
-                for (int i = 0; i < 5; ++i)
+                for (int i = 0; i < 6; ++i)
                 {
                     nav_starts[i] = cx;
                     cx += nav_w[i] + nav_gap;
@@ -3497,7 +5963,7 @@ void module::core::graphics::ui::c_ui::draw()
             // carries it along without re-animating.
             float target_off = 0.0f;
             float target_w = nav_w[0];
-            for (int i = 0; i < 5; ++i)
+            for (int i = 0; i < 6; ++i)
             {
                 if (nav_views[i] == active_view)
                 {
@@ -3524,14 +5990,15 @@ void module::core::graphics::ui::c_ui::draw()
             dl->AddRect(ImVec2(nav_pill_x, nav_y), ImVec2(nav_pill_x + nav_pill_w, nav_y + nav_h),
                         IM_COL32(255, 255, 255, 30), 9.0f * scale);
 
-            for (int i = 0; i < 5; ++i)
+            for (int i = 0; i < 6; ++i)
             {
                 char nav_id[24];
                 snprintf(nav_id, sizeof(nav_id), "##nav_%d", i);
                 SetCursorScreenPos(ImVec2(nav_starts[i], nav_y));
-                const bool atlas = (i == 0 || i == 1 || i == 3);
+                const bool atlas = (i == 0 || i == 1 || i == 4);
                 const int atlas_icon = i == 0 ? ICON_CODE : (i == 1 ? ICON_TERMINAL : ICON_SETTINGS);
-                const vec_icon fallback_icon = i == 2 ? vec_icon::browse : vec_icon::pulse;
+                const vec_icon fallback_icon =
+                    i == 2 ? vec_icon::browse : (i == 3 ? vec_icon::explorer : vec_icon::pulse);
                 if (nav_pill_btn(nav_id, atlas, atlas_icon, fallback_icon, nav_labels[i], nav_h, scale,
                                  active_view == nav_views[i]))
                     active_view = nav_views[i];
@@ -5098,6 +7565,482 @@ void module::core::graphics::ui::c_ui::draw()
                 EndChild();
                 PopStyleVar();
             }
+            else if (active_view == 5)
+            {
+                static char explorer_filter[128] = {};
+                static std::string selected_path = "game";
+                static std::unordered_set<std::string> expanded_paths = {"game"};
+                static std::string last_click_path;
+                static double last_click_time = -1000.0;
+                static std::string last_tool_sync_path;
+                static uint64_t last_tool_pick_seen = 0;
+                static bool scroll_to_selected_pending = false;
+
+                ImDrawList* xdl = mdl;
+                const ImVec2 x_org = m_org;
+                const float pad = 16.0f * scale;
+                const float bar_h = 58.0f * scale;
+                auto snapshot = tree_get_snapshot();
+                const uint64_t now_tick = GetTickCount64();
+
+                if (snapshot && snapshot->valid && !selected_path.empty())
+                {
+                    bool selected_exists = false;
+                    for (const auto& node : snapshot->nodes)
+                        if (node.path == selected_path)
+                        {
+                            selected_exists = true;
+                            break;
+                        }
+                    if (!selected_exists)
+                        selected_path = snapshot->nodes.empty() ? "" : snapshot->nodes[0].path;
+                }
+
+                if (snapshot && snapshot->valid)
+                {
+                    std::string picked_full;
+                    uint64_t picked_id = 0;
+                    uint64_t pick_serial = 0;
+                    {
+                        std::lock_guard<std::mutex> lock(g_tool_pick_mutex);
+                        pick_serial = g_tool_pick_serial;
+                        if (pick_serial != last_tool_pick_seen)
+                        {
+                            picked_full = g_tool_pick_full_name;
+                            picked_id = g_tool_pick_instance_id;
+                        }
+                    }
+                    if (pick_serial != last_tool_pick_seen)
+                    {
+                        last_tool_pick_seen = pick_serial;
+                        if (picked_id != 0 || !picked_full.empty())
+                        {
+                            const int found_idx = picked_id != 0
+                                                      ? tree_find_by_instance_id(*snapshot, picked_id)
+                                                      : tree_find_by_full_name(*snapshot, picked_full);
+                            if (found_idx >= 0)
+                            {
+                                selected_path = snapshot->nodes[found_idx].path;
+                                int cur = snapshot->nodes[found_idx].parent;
+                                while (cur > 0 && cur < static_cast<int>(snapshot->nodes.size()))
+                                {
+                                    expanded_paths.insert(snapshot->nodes[cur].path);
+                                    cur = snapshot->nodes[cur].parent;
+                                }
+                                expanded_paths.insert("game");
+                                last_tool_sync_path = selected_path;
+                                explorer_filter[0] = '\0';
+                                scroll_to_selected_pending = true;
+                            }
+                        }
+                    }
+                    if (!selected_path.empty() &&
+                        !g_tool_select_pending.load(std::memory_order_acquire) &&
+                        (last_tool_sync_path != selected_path || g_tool_select_failed.exchange(false)))
+                    {
+                        int sel_idx = -1;
+                        for (int i = 0; i < static_cast<int>(snapshot->nodes.size()); ++i)
+                            if (snapshot->nodes[i].path == selected_path)
+                            {
+                                sel_idx = i;
+                                break;
+                            }
+                        if (sel_idx >= 0)
+                        {
+                            last_tool_sync_path = selected_path;
+                            {
+                                std::lock_guard<std::mutex> lock(g_tool_state_mutex);
+                                g_tool_state.has_target = false;
+                            }
+                            tool_queue_select_tree(snapshot->generation, sel_idx);
+                        }
+                    }
+                }
+
+                // Toolbar: title, live node counter, search and refresh.
+                ImFont* xbold = GetIO().Fonts->Fonts.Size > 2 ? GetIO().Fonts->Fonts[2] : GetFont();
+                const float title_sz = 16.0f * scale;
+                const ImVec2 title_ts = xbold->CalcTextSizeA(title_sz, FLT_MAX, 0.0f, "Explorer");
+                const float title_x = x_org.x + pad;
+                xdl->AddText(xbold, title_sz, ImVec2(title_x, x_org.y + (bar_h - title_ts.y) * 0.5f), kTextPrimary,
+                             "Explorer");
+                float info_x = title_x + title_ts.x + 10.0f * scale;
+
+                const float ctrl_h = 32.0f * scale;
+                const float ctrl_y = x_org.y + (bar_h - ctrl_h) * 0.5f;
+                const float refresh_w = 32.0f * scale;
+                const float refresh_x = x_org.x + main_w - pad - refresh_w;
+                const float search_w = ImMin(300.0f * scale, main_w * 0.34f);
+                const float search_x = refresh_x - 10.0f * scale - search_w;
+                const float save_w = CalcTextSize("SaveInstance").x + 26.0f * scale;
+                const float save_x = search_x - 10.0f * scale - save_w;
+
+                if (snapshot && snapshot->valid)
+                {
+                    char count_buf[64];
+                    snprintf(count_buf, sizeof(count_buf), "%s nodes",
+                             tree_format_count(snapshot->nodes.size()).c_str());
+                    const ImVec2 count_ts = CalcTextSize(count_buf);
+                    const float pill_w = count_ts.x + 16.0f * scale;
+                    const float pill_h = 22.0f * scale;
+                    const float pill_y = x_org.y + (bar_h - pill_h) * 0.5f;
+                    xdl->AddRectFilled(ImVec2(info_x, pill_y), ImVec2(info_x + pill_w, pill_y + pill_h),
+                                       IM_COL32(255, 255, 255, 8), pill_h * 0.5f);
+                    xdl->AddRect(ImVec2(info_x, pill_y), ImVec2(info_x + pill_w, pill_y + pill_h),
+                                 IM_COL32(255, 255, 255, 20), pill_h * 0.5f);
+                    xdl->AddText(ImVec2(info_x + 8.0f * scale, pill_y + (pill_h - count_ts.y) * 0.5f), kTextSecondary,
+                                 count_buf);
+                    info_x += pill_w + 10.0f * scale;
+
+                    char status_buf[128];
+                    if (g_tree_refresh_pending.load(std::memory_order_acquire))
+                        snprintf(status_buf, sizeof(status_buf), "Scanning...");
+                    else
+                    {
+                        const uint64_t age =
+                            now_tick >= snapshot->fetched_tick ? (now_tick - snapshot->fetched_tick) / 1000 : 0;
+                        snprintf(status_buf, sizeof(status_buf),
+                                 snapshot->truncated ? "Live · partial tree · updated %llus ago"
+                                                     : "Live · updated %llus ago",
+                                 static_cast<unsigned long long>(age));
+                    }
+                    const ImVec2 status_ts = CalcTextSize(status_buf);
+                    if (info_x + status_ts.x < save_x - 10.0f * scale)
+                    {
+                        xdl->AddCircleFilled(ImVec2(info_x + 3.0f * scale, x_org.y + bar_h * 0.5f), 3.0f * scale,
+                                             kGreen);
+                        xdl->AddText(ImVec2(info_x + 10.0f * scale, x_org.y + (bar_h - status_ts.y) * 0.5f), kTextMuted,
+                                     status_buf);
+                    }
+                }
+                else
+                {
+                    const char* status = "Scanning DataModel...";
+                    const ImVec2 sts = CalcTextSize(status);
+                    if (info_x + sts.x < save_x - 10.0f * scale)
+                        xdl->AddText(ImVec2(info_x, x_org.y + (bar_h - sts.y) * 0.5f), kTextMuted, status);
+                }
+
+                SetCursorScreenPos(ImVec2(search_x, ctrl_y + 1.0f * scale));
+                PushStyleVar(ImGuiStyleVar_FrameRounding, 9.0f * scale);
+                PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(11.0f * scale, 6.0f * scale));
+                PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
+                PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
+                PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                SetNextItemWidth(search_w);
+                InputTextWithHint("##explorer_search", "Search instances or classes...", explorer_filter,
+                                  sizeof(explorer_filter));
+                PopStyleColor(3);
+                PopStyleVar(2);
+
+                SetCursorScreenPos(ImVec2(save_x, ctrl_y));
+                if (browser_button("##explorer_saveinstance", "SaveInstance", save_w, ctrl_h, false))
+                {
+                    Instances::DispatchScript("saveinstance()", Instances::DispatchMode::Current);
+                    queue_toast("SaveInstance", "Started saving the instance...");
+                }
+                if (IsItemHovered())
+                    SetTooltip("Save the current instance (uses SaveInstance settings)");
+
+                SetCursorScreenPos(ImVec2(refresh_x, ctrl_y));
+                if (tile_icon_btn("##explorer_refresh", vec_icon::refresh, refresh_w, scale, "Refresh explorer"))
+                    g_tree_force_refresh.store(true);
+
+                xdl->AddLine(ImVec2(x_org.x, x_org.y + bar_h - 0.5f), ImVec2(x_org.x + main_w, x_org.y + bar_h - 0.5f),
+                             kBorder, 1.0f);
+
+                // Studio-style editing tool buttons.
+                const float tools_h = 42.0f * scale;
+                const float tools_y = x_org.y + bar_h;
+                const float tool_btn_h = 30.0f * scale;
+                const float tool_y = tools_y + (tools_h - tool_btn_h) * 0.5f;
+                float tool_x = x_org.x + pad;
+                const char* tool_labels[4] = {"Select", "Move", "Rotate", "Scale"};
+                for (int t = 0; t < 4; ++t)
+                {
+                    char tid[32];
+                    snprintf(tid, sizeof(tid), "##explorer_tool_%d", t);
+                    SetCursorScreenPos(ImVec2(tool_x, tool_y));
+                    if (explorer_tool_button(tid, tool_labels[t], t, static_cast<int>(g_editor_tool) == t, scale))
+                    {
+                        if (static_cast<int>(g_editor_tool) == t)
+                        {
+                            g_editor_tool = editor_tool_t::none;
+                            selected_path.clear();
+                            last_tool_sync_path.clear();
+                            tool_queue_clear_selection();
+                        }
+                        else
+                        {
+                            g_editor_tool = static_cast<editor_tool_t>(t);
+                        }
+                    }
+                    tool_x += GetItemRectSize().x + 6.0f * scale;
+                }
+                {
+                    const int ti = static_cast<int>(g_editor_tool);
+                    const char* hint =
+                        ti == 0 ? "Click in the game to select an object"
+                                : (ti == 1 ? "Drag an axis or the center to move"
+                                           : (ti == 2 ? "Drag an X/Y/Z ring to rotate"
+                                                      : (ti == 3 ? "Drag an axis to scale" : "Select a tool")));
+                    const ImVec2 hts = CalcTextSize(hint);
+                    const float hx = x_org.x + main_w - pad - hts.x;
+                    if (hx > tool_x + 8.0f * scale)
+                        xdl->AddText(ImVec2(hx, tools_y + (tools_h - hts.y) * 0.5f), kTextMuted, hint);
+                }
+                xdl->AddLine(ImVec2(x_org.x, tools_y + tools_h - 0.5f),
+                             ImVec2(x_org.x + main_w, tools_y + tools_h - 0.5f), kBorder, 1.0f);
+
+                const float area_y = x_org.y + bar_h + tools_h;
+                const float area_h = body_h - bar_h - tools_h;
+                const float tree_x = x_org.x;
+                const float tree_w = main_w;
+                const bool props_pane_open = false;
+
+                // Build the visible tree rows once per frame.
+                std::vector<int> rows;
+                if (snapshot && snapshot->valid && !snapshot->nodes.empty())
+                {
+                    const int total = static_cast<int>(snapshot->nodes.size());
+                    if (explorer_filter[0])
+                    {
+                        std::vector<char> visible(total, 0);
+                        for (int i = 0; i < total; ++i)
+                        {
+                            if (!tree_matches_filter(snapshot->nodes[i], explorer_filter))
+                                continue;
+                            int cur = i;
+                            while (cur >= 0)
+                            {
+                                visible[cur] = 1;
+                                cur = snapshot->nodes[cur].parent;
+                            }
+                        }
+                        std::function<void(int)> collect = [&](int idx)
+                        {
+                            if (!visible[idx])
+                                return;
+                            rows.push_back(idx);
+                            for (int child : snapshot->nodes[idx].children)
+                                collect(child);
+                        };
+                        collect(0);
+                    }
+                    else
+                    {
+                        std::function<void(int)> collect = [&](int idx)
+                        {
+                            rows.push_back(idx);
+                            if (expanded_paths.find(snapshot->nodes[idx].path) == expanded_paths.end())
+                                return;
+                            for (int child : snapshot->nodes[idx].children)
+                                collect(child);
+                        };
+                        collect(0);
+                    }
+                }
+
+                // Tree pane.
+                SetCursorScreenPos(ImVec2(tree_x, area_y));
+                PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+                PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+                PushStyleVar(ImGuiStyleVar_ScrollbarSize, 9.0f * scale);
+                PushFont(explorer_body_font());
+                if (BeginChild("##explorer_tree", ImVec2(tree_w, area_h), false))
+                {
+                    ImDrawList* tdl = GetWindowDrawList();
+                    const ImVec2 t_org = GetWindowPos();
+                    if (props_pane_open)
+                        tdl->AddLine(ImVec2(t_org.x, t_org.y), ImVec2(t_org.x, t_org.y + area_h), kBorder, 1.0f);
+                    if (!snapshot)
+                    {
+                        const char* msg = "Loading DataModel...";
+                        const ImVec2 msz = CalcTextSize(msg);
+                        tdl->AddText(ImVec2(t_org.x + (tree_w - msz.x) * 0.5f, t_org.y + (area_h - msz.y) * 0.5f),
+                                     kTextMuted, msg);
+                    }
+                    else if (!snapshot->valid)
+                    {
+                        const std::string msg = snapshot->error.empty() ? "Explorer snapshot failed" : snapshot->error;
+                        tdl->AddText(ImVec2(t_org.x + 16.0f * scale, t_org.y + 20.0f * scale), kTextMuted, msg.c_str());
+                    }
+                    else if (rows.empty())
+                    {
+                        const char* msg = explorer_filter[0] ? "No matching instances" : "No instances found";
+                        const ImVec2 msz = CalcTextSize(msg);
+                        tdl->AddText(ImVec2(t_org.x + (tree_w - msz.x) * 0.5f, t_org.y + (area_h - msz.y) * 0.5f),
+                                     kTextMuted, msg);
+                    }
+                    else
+                    {
+                        const float row_h = 34.0f * scale;
+                        if (scroll_to_selected_pending)
+                        {
+                            int target_row = -1;
+                            for (size_t ri = 0; ri < rows.size(); ++ri)
+                                if (snapshot->nodes[rows[ri]].path == selected_path)
+                                {
+                                    target_row = static_cast<int>(ri);
+                                    break;
+                                }
+                            if (target_row >= 0)
+                            {
+                                const float target_y = 6.0f * scale + target_row * row_h;
+                                const float desired = ImMax(0.0f, target_y - (area_h - row_h) * 0.5f);
+                                SetScrollY(desired);
+                            }
+                            scroll_to_selected_pending = false;
+                        }
+                        const float scroll_y = GetScrollY();
+                        float y = t_org.y + 6.0f * scale - scroll_y;
+                        const float row_x = tree_x + 8.0f * scale;
+                        const float row_w = tree_w - 16.0f * scale;
+                        for (int idx : rows)
+                        {
+                            const tree_node_t& node = snapshot->nodes[idx];
+                            const bool has_children = !node.children.empty() || node.truncated;
+                            const bool selected = selected_path == node.path;
+                            const ImVec2 rmin(row_x, y + 1.0f * scale);
+                            const ImVec2 rmax(row_x + row_w, y + row_h - 2.0f * scale);
+                            const float row_cy = y + row_h * 0.5f;
+                            const float indent = ImMin(node.depth, 10) * 15.0f * scale;
+                            const float arrow_cx = rmin.x + 18.0f * scale + indent;
+                            const ImVec2 arrow_btn_pos(arrow_cx - 14.0f * scale, row_cy - 14.0f * scale);
+
+                            PushID(idx);
+                            bool arrow_clicked = false;
+                            bool arrow_hovered = false;
+                            if (has_children)
+                            {
+                                SetCursorScreenPos(arrow_btn_pos);
+                                PushID("##expander");
+                                arrow_clicked =
+                                    InvisibleButton("##expander_btn", ImVec2(28.0f * scale, 28.0f * scale));
+                                arrow_hovered = IsItemHovered();
+                                PopID();
+                                if (arrow_clicked)
+                                {
+                                    if (expanded_paths.find(node.path) == expanded_paths.end())
+                                        expanded_paths.insert(node.path);
+                                    else
+                                        expanded_paths.erase(node.path);
+                                }
+                            }
+                            const bool expanded =
+                                explorer_filter[0] || expanded_paths.find(node.path) != expanded_paths.end();
+
+                            SetCursorScreenPos(ImVec2(row_x, y));
+                            const bool clicked = InvisibleButton("##explorer_row", ImVec2(row_w, row_h));
+                            const bool hovered = IsItemHovered() || arrow_hovered;
+                            if (IsItemClicked(ImGuiMouseButton_Right))
+                                selected_path = node.path;
+                            explorer_context_menu(node, scale, selected_path, snapshot->generation, idx);
+
+                            const ImU32 class_color = tree_class_color(node.class_name);
+                            if (selected)
+                            {
+                                tdl->AddRectFilled(rmin, rmax, kBgActive, 6.0f * scale);
+                                tdl->AddRect(rmin, rmax, kBorderStrong, 6.0f * scale);
+                                tdl->AddRectFilled(ImVec2(rmin.x + 3.0f * scale, rmin.y + 5.0f * scale),
+                                                   ImVec2(rmin.x + 5.0f * scale, rmax.y - 5.0f * scale), class_color,
+                                                   1.0f * scale);
+                            }
+                            else if (hovered)
+                            {
+                                tdl->AddRectFilled(rmin, rmax, IM_COL32(255, 255, 255, 10), 6.0f * scale);
+                            }
+
+                            if (has_children)
+                            {
+                                if (arrow_hovered)
+                                    tdl->AddRectFilled(ImVec2(arrow_cx - 13.0f * scale, row_cy - 13.0f * scale),
+                                                       ImVec2(arrow_cx + 13.0f * scale, row_cy + 13.0f * scale),
+                                                       IM_COL32(255, 255, 255, 16), 6.0f * scale);
+                                const ImU32 arrow_col = (selected || arrow_hovered) ? kTextPrimary : kTextSecondary;
+                                const float as = 5.5f * scale;
+                                const float stroke = 2.0f * scale;
+                                if (expanded)
+                                {
+                                    tdl->AddLine(ImVec2(arrow_cx - as, row_cy - as * 0.50f),
+                                                 ImVec2(arrow_cx, row_cy + as * 0.55f), arrow_col, stroke);
+                                    tdl->AddLine(ImVec2(arrow_cx, row_cy + as * 0.55f),
+                                                 ImVec2(arrow_cx + as, row_cy - as * 0.50f), arrow_col, stroke);
+                                }
+                                else
+                                {
+                                    tdl->AddLine(ImVec2(arrow_cx - as * 0.55f, row_cy - as),
+                                                 ImVec2(arrow_cx + as * 0.50f, row_cy), arrow_col, stroke);
+                                    tdl->AddLine(ImVec2(arrow_cx + as * 0.50f, row_cy),
+                                                 ImVec2(arrow_cx - as * 0.55f, row_cy + as), arrow_col, stroke);
+                                }
+                            }
+                            else
+                            {
+                                tdl->AddCircleFilled(ImVec2(arrow_cx, row_cy), 1.4f * scale,
+                                                     with_alpha(class_color, 0.7f));
+                            }
+
+                            const float icon_cx = arrow_cx + 20.0f * scale;
+                            draw_tree_icon(tdl, ImVec2(icon_cx, row_cy), 22.0f * scale, node.class_name, scale);
+                            const float name_x = icon_cx + 19.0f * scale;
+                            const ImVec2 cls_ts = CalcTextSize(node.class_name.c_str());
+                            const float cls_x = rmax.x - 12.0f * scale - cls_ts.x;
+                            const float name_right = ImMax(name_x + 12.0f * scale, cls_x - 10.0f * scale);
+                            tdl->PushClipRect(ImVec2(name_x, rmin.y), ImVec2(name_right, rmax.y), true);
+                            tdl->AddText(ImVec2(name_x, y + (row_h - GetFontSize()) * 0.5f),
+                                         selected ? kTextPrimary : kTextSecondary, node.name.c_str());
+                            tdl->PopClipRect();
+                            if (cls_x > name_x + 54.0f * scale)
+                            {
+                                tdl->PushClipRect(ImVec2(cls_x, rmin.y), ImVec2(rmax.x - 10.0f * scale, rmax.y), true);
+                                tdl->AddText(ImVec2(cls_x, y + (row_h - GetFontSize()) * 0.5f), kTextMuted,
+                                             node.class_name.c_str());
+                                tdl->PopClipRect();
+                            }
+
+                            if (clicked)
+                            {
+                                const double now_click = GetTime();
+                                const bool is_double_click =
+                                    last_click_path == node.path && (now_click - last_click_time) < 0.35;
+                                if (is_double_click)
+                                {
+                                    last_click_path.clear();
+                                    last_click_time = -1000.0;
+                                }
+                                else
+                                {
+                                    last_click_path = node.path;
+                                    last_click_time = now_click;
+                                }
+                                selected_path = node.path;
+                                const bool is_script_dbl =
+                                    is_double_click && snapshot->valid &&
+                                    (explorer_is_script_class(node.class_name) ||
+                                     explorer_is_script_container(node.class_name));
+                                if (is_script_dbl && explorer_is_script_container(node.class_name))
+                                    expanded_paths.insert(node.path);
+                                if (is_script_dbl && g_explorer_decompiling.insert(node.path).second)
+                                {
+                                    const std::string tab_name =
+                                        (node.name.empty() ? node.class_name : node.name) + ".lua";
+                                    explorer_request_decompile(snapshot->generation, idx, node.class_name,
+                                                               tab_name, node.path, node.lua_path);
+                                }
+                            }
+                            PopID();
+                            y += row_h;
+                        }
+                        SetCursorScreenPos(ImVec2(tree_x + 4.0f * scale, y + 8.0f * scale));
+                        Dummy(ImVec2(1.0f, 1.0f));
+                    }
+                }
+                EndChild();
+                PopFont();
+                PopStyleVar(2);
+                PopStyleColor();
+            }
             else if (active_view == 4)
             {
                 // ── Instances / Centralized Execution view ──
@@ -6130,4 +9073,752 @@ void module::core::graphics::ui::c_ui::draw()
 
     PopStyleColor(3);
     PopStyleVar();
+    }
+
+    // ---------- Floating Properties windows ----------
+    {
+        auto tree_snap = tree_get_snapshot();
+        for (size_t wi = 0; wi < g_property_windows.size();)
+        {
+            property_window_t& win = g_property_windows[wi];
+            int node_index = -1;
+            if (tree_snap && tree_snap->valid)
+            {
+                for (int i = 0; i < static_cast<int>(tree_snap->nodes.size()); ++i)
+                    if (tree_snap->nodes[i].path == win.path)
+                    {
+                        node_index = i;
+                        break;
+                    }
+            }
+            const tree_node_t* psel = node_index >= 0 ? &tree_snap->nodes[node_index] : nullptr;
+
+            auto cached = props_get_snapshot(win.path);
+            const bool have_current = cached && cached->valid && tree_snap && tree_snap->valid &&
+                                      cached->generation == tree_snap->generation &&
+                                      cached->node_id == node_index;
+            const uint64_t force_epoch = g_props_force_epoch.load(std::memory_order_relaxed);
+            const bool need_props = tree_snap && tree_snap->valid && node_index >= 0 &&
+                                    (!have_current || win.force_epoch_seen != force_epoch);
+            if (need_props && !g_props_request_pending.load(std::memory_order_acquire))
+            {
+                win.force_epoch_seen = force_epoch;
+                win.req_generation = tree_snap->generation;
+                win.req_node = node_index;
+                win.req_path = win.path;
+                props_request_refresh(tree_snap->generation, node_index, win.path);
+            }
+
+            const float max_w = ImMax(300.0f * scale, viewport->WorkSize.x - 80.0f * scale);
+            const float max_h = ImMax(260.0f * scale, viewport->WorkSize.y - 80.0f * scale);
+            const float default_w = ImMin(410.0f * scale, max_w);
+            const float default_h = ImMin(590.0f * scale, max_h);
+            if (!win.placed)
+            {
+                win.placed = true;
+                const float off = static_cast<float>(g_property_windows.size() % 5) * 24.0f * scale;
+                win.pos = ImVec2(viewport->WorkPos.x + 40.0f * scale + off,
+                                 viewport->WorkPos.y + 40.0f * scale + off);
+            }
+            SetNextWindowSize(ImVec2(default_w, default_h), ImGuiCond_FirstUseEver);
+            SetNextWindowPos(win.pos, ImGuiCond_FirstUseEver);
+            PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f * scale);
+            PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+            PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.058f, 0.058f, 0.068f, 0.99f));
+            PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.20f, 0.23f, 1.0f));
+            bool open = win.open;
+            const std::string window_title = "###orion_property_" + std::to_string(win.id);
+            const bool visible =
+                Begin(window_title.c_str(), nullptr,
+                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            if (visible)
+            {
+                if (win.focus)
+                {
+                    SetWindowFocus();
+                    win.focus = false;
+                }
+                bool header_close = false;
+                const std::string subtitle = psel ? ("Properties  ?  " + psel->class_name) : "Properties";
+                const float header_h =
+                    draw_window_header("##props_drag", psel ? psel->name : "Properties", subtitle,
+                                       psel ? psel->class_name : "Instance", false, scale, &header_close);
+                if (header_close)
+                    open = false;
+
+                PushFont(explorer_body_font());
+                ImDrawList* odl = GetWindowDrawList();
+                const ImVec2 wp = GetWindowPos();
+                const ImVec2 ws = GetWindowSize();
+                const float body_pad = 12.0f * scale;
+                const float filter_y = wp.y + header_h + 10.0f * scale;
+                const float filter_h = GetFontSize() + 12.0f * scale;
+
+                SetCursorScreenPos(ImVec2(wp.x + body_pad, filter_y));
+                PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
+                PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 5.0f * scale));
+                PushStyleColor(ImGuiCol_FrameBg, kInputBg);
+                PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
+                PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                SetNextItemWidth(ws.x - body_pad * 2.0f);
+                InputTextWithHint("##explorer_prop_filter", "Filter properties...", win.filter,
+                                  sizeof(win.filter));
+                PopStyleColor(3);
+                PopStyleVar(2);
+
+                const float child_top = filter_y + filter_h + 8.0f * scale;
+                const float child_h = ImMax(40.0f * scale, wp.y + ws.y - child_top - 6.0f * scale);
+                SetCursorScreenPos(ImVec2(wp.x, child_top));
+                PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+                PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+                if (BeginChild("##explorer_prop_scroll", ImVec2(ws.x, child_h), false))
+                {
+                    ImDrawList* pdl = GetWindowDrawList();
+                    const ImVec2 p_org = GetWindowPos();
+                    const float pscroll = GetScrollY();
+                    const float avail_w = GetContentRegionAvail().x;
+                    const float px = p_org.x + body_pad;
+                    const float pw = ImMax(80.0f * scale, avail_w - body_pad * 2.0f);
+                    float py = p_org.y + 6.0f * scale - pscroll;
+
+                    if (!psel)
+                    {
+                        const char* msg = tree_snap && !tree_snap->valid && !tree_snap->error.empty()
+                                              ? tree_snap->error.c_str()
+                                              : "Instance is no longer available";
+                        pdl->AddText(ImVec2(px + 2.0f * scale, py + 2.0f * scale), kTextMuted, msg);
+                        py += 28.0f * scale;
+                    }
+                    else
+                    {
+                        if (win.owner != win.path)
+                        {
+                            win.owner = win.path;
+                            win.buffers.clear();
+                            win.bool_overrides.clear();
+                            win.expanded_props.clear();
+                            win.active_key.clear();
+                            win.snapshot_seen = 0;
+                        }
+
+                        auto props = props_get_snapshot(win.path);
+                        const bool props_current = props && props->valid && tree_snap &&
+                                                   props->generation == tree_snap->generation &&
+                                                   props->node_id == node_index && props->path == win.path;
+                        const bool props_display = props && props->valid && props->path == win.path;
+                        if (props_current && props->serial != win.snapshot_seen)
+                        {
+                            win.snapshot_seen = props->serial;
+                            for (const auto& entry : props->props)
+                            {
+                                const std::string key = win.path + "|" + entry.name;
+                                if (key == win.active_key)
+                                    continue;
+                                win.buffers[entry.name] = entry.text;
+                            }
+                            if (props->fetched_tick >= win.bool_click_tick)
+                                win.bool_overrides.clear();
+                        }
+
+                        auto prop_card = [&](float height)
+                        {
+                            pdl->AddRectFilled(ImVec2(px, py), ImVec2(px + pw, py + height), kCardBg,
+                                               10.0f * scale);
+                            pdl->AddRect(ImVec2(px, py), ImVec2(px + pw, py + height), kBorder, 10.0f * scale);
+                        };
+
+                        if (!props_display)
+                        {
+                            std::string msg = "Loading properties...";
+                            if (props && props->path == win.path && !props->error.empty() && !props->valid)
+                                msg = props->error;
+                            pdl->AddText(ImVec2(px + 2.0f * scale, py), kTextMuted, msg.c_str());
+                            py += 40.0f * scale;
+                        }
+                        else
+                        {
+                            std::vector<const prop_entry_t*> shown_props;
+                            shown_props.reserve(props->props.size());
+                            for (const auto& entry : props->props)
+                            {
+                                if (!win.filter[0] || contains_icase(entry.name, win.filter) ||
+                                    contains_icase(entry.text, win.filter))
+                                    shown_props.push_back(&entry);
+                            }
+                            if (shown_props.empty())
+                            {
+                                pdl->AddText(ImVec2(px + 2.0f * scale, py), kTextMuted,
+                                             props->props.empty() ? "No readable properties"
+                                                                  : "No matching properties");
+                                py += 40.0f * scale;
+                            }
+                            else
+                            {
+                                auto prop_row_height = [&](const prop_entry_t& entry) -> float
+                                {
+                                    const bool expanded =
+                                        win.expanded_props.find(entry.name) != win.expanded_props.end();
+                                    if (!expanded)
+                                        return 38.0f * scale;
+                                    return (entry.kind == 3 ? 74.0f : 88.0f) * scale;
+                                };
+                                float list_h = 8.0f * scale;
+                                for (const prop_entry_t* entry : shown_props)
+                                    list_h += prop_row_height(*entry);
+                                const float list_top = py;
+                                prop_card(list_h);
+
+                                float row_y = list_top + 4.0f * scale;
+                                const float font_h = GetFontSize();
+                                for (const prop_entry_t* entry_ptr : shown_props)
+                                {
+                                    const prop_entry_t& entry = *entry_ptr;
+                                    const bool expanded =
+                                        win.expanded_props.find(entry.name) != win.expanded_props.end();
+                                    const float row_h = prop_row_height(entry);
+                                    PushID(entry.name.c_str());
+                                    if (expanded)
+                                        pdl->AddRectFilled(ImVec2(px + 4.0f * scale, row_y + 2.0f * scale),
+                                                           ImVec2(px + pw - 4.0f * scale,
+                                                                  row_y + row_h - 2.0f * scale),
+                                                           IM_COL32(255, 255, 255, 6), 8.0f * scale);
+
+                                    const float arrow_btn = 30.0f * scale;
+                                    const ImVec2 ap(px + 6.0f * scale, row_y + 3.0f * scale);
+                                    SetCursorScreenPos(ap);
+                                    PushID("##arrow");
+                                    const bool arrow_clicked =
+                                        InvisibleButton("##expand_btn", ImVec2(arrow_btn, arrow_btn));
+                                    const bool arrow_hovered = IsItemHovered();
+                                    PopID();
+                                    if (arrow_clicked)
+                                    {
+                                        if (expanded)
+                                            win.expanded_props.erase(entry.name);
+                                        else
+                                            win.expanded_props.insert(entry.name);
+                                    }
+                                    if (arrow_hovered)
+                                        pdl->AddRectFilled(ap,
+                                                           ImVec2(ap.x + arrow_btn, ap.y + arrow_btn),
+                                                           IM_COL32(255, 255, 255, 16), 7.0f * scale);
+                                    const ImVec2 ac(ap.x + arrow_btn * 0.5f, ap.y + arrow_btn * 0.5f);
+                                    const float as = 6.5f * scale;
+                                    const ImU32 acol = (expanded || arrow_hovered) ? kTextPrimary : kTextSecondary;
+                                    if (expanded)
+                                    {
+                                        pdl->AddLine(ImVec2(ac.x - as, ac.y - as * 0.50f),
+                                                     ImVec2(ac.x, ac.y + as * 0.55f), acol, 2.2f * scale);
+                                        pdl->AddLine(ImVec2(ac.x, ac.y + as * 0.55f),
+                                                     ImVec2(ac.x + as, ac.y - as * 0.50f), acol, 2.2f * scale);
+                                    }
+                                    else
+                                    {
+                                        pdl->AddLine(ImVec2(ac.x - as * 0.55f, ac.y - as),
+                                                     ImVec2(ac.x + as * 0.50f, ac.y), acol, 2.2f * scale);
+                                        pdl->AddLine(ImVec2(ac.x + as * 0.50f, ac.y),
+                                                     ImVec2(ac.x - as * 0.55f, ac.y + as), acol, 2.2f * scale);
+                                    }
+
+                                    const float name_x = px + 42.0f * scale;
+                                    const float header_text_y = row_y + (38.0f * scale - font_h) * 0.5f;
+                                    float name_right = px + pw - 12.0f * scale;
+                                    std::string preview;
+                                    float preview_x = name_right;
+                                    float max_prev_w = 0.0f;
+                                    if (!expanded)
+                                    {
+                                        preview = entry.kind == 3 ? (entry.bool_value ? "true" : "false")
+                                                                  : entry.text;
+                                        const ImVec2 pts = CalcTextSize(preview.c_str());
+                                        max_prev_w = pw * 0.42f;
+                                        const float prev_w = ImMin(pts.x, max_prev_w);
+                                        preview_x = px + pw - 12.0f * scale - prev_w;
+                                        name_right = preview_x - 8.0f * scale;
+                                    }
+                                    pdl->PushClipRect(ImVec2(name_x, row_y),
+                                                      ImVec2(ImMax(name_x + 24.0f * scale, name_right),
+                                                             row_y + 38.0f * scale),
+                                                      true);
+                                    pdl->AddText(ImVec2(name_x, header_text_y),
+                                                 entry.kind != 0 ? kTextPrimary : kTextSecondary,
+                                                 entry.name.c_str());
+                                    pdl->PopClipRect();
+                                    if (!expanded)
+                                    {
+                                        pdl->PushClipRect(ImVec2(preview_x, row_y),
+                                                          ImVec2(px + pw - 8.0f * scale,
+                                                                 row_y + 38.0f * scale),
+                                                          true);
+                                        pdl->AddText(ImVec2(preview_x, header_text_y), kTextMuted,
+                                                     preview.c_str());
+                                        pdl->PopClipRect();
+                                    }
+
+                                    if (expanded)
+                                    {
+                                        if (entry.kind == 3)
+                                        {
+                                            auto override_it = win.bool_overrides.find(entry.name);
+                                            bool bool_val = override_it != win.bool_overrides.end()
+                                                                ? override_it->second
+                                                                : entry.bool_value;
+                                            SetCursorScreenPos(ImVec2(px + 42.0f * scale,
+                                                                      row_y + 42.0f * scale));
+                                            if (draw_toggle("##explorer_prop_bool", &bool_val, scale))
+                                            {
+                                                win.bool_overrides[entry.name] = bool_val;
+                                                win.bool_click_tick = GetTickCount64();
+                                                explorer_queue_set_property(tree_snap->generation, node_index,
+                                                                            entry.name,
+                                                                            bool_val ? "true" : "false", 3,
+                                                                            bool_val);
+                                            }
+                                            pdl->AddText(ImVec2(px + 42.0f * scale + 48.0f * scale,
+                                                                row_y + 43.0f * scale),
+                                                         kTextSecondary, bool_val ? "Enabled" : "Disabled");
+                                        }
+                                        else
+                                        {
+                                            std::string& buffer = win.buffers[entry.name];
+                                            const bool editable = entry.kind != 0;
+                                            const float input_x = px + 42.0f * scale;
+                                            const float input_w = pw - 42.0f * scale - 12.0f * scale;
+                                            SetCursorScreenPos(ImVec2(input_x, row_y + 42.0f * scale));
+                                            PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * scale);
+                                            PushStyleVar(ImGuiStyleVar_FramePadding,
+                                                         ImVec2(9.0f * scale, 5.0f * scale));
+                                            PushStyleColor(ImGuiCol_FrameBg, IM_COL32(14, 14, 17, 255));
+                                            PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(24, 24, 28, 255));
+                                            PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(31, 31, 36, 255));
+                                            PushStyleColor(ImGuiCol_Text, editable ? kTextPrimary : kTextMuted);
+                                            if (!editable)
+                                                BeginDisabled();
+                                            SetNextItemWidth(input_w);
+                                            const bool submitted =
+                                                explorer_input_text("##explorer_prop_value", &buffer,
+                                                                    ImGuiInputTextFlags_EnterReturnsTrue);
+                                            const bool activated = IsItemActivated();
+                                            const bool deactivated = IsItemDeactivated();
+                                            const bool deactivated_edit = IsItemDeactivatedAfterEdit();
+                                            if (!editable)
+                                                EndDisabled();
+                                            if (editable)
+                                            {
+                                                const std::string edit_key = win.path + "|" + entry.name;
+                                                if (submitted || deactivated_edit)
+                                                {
+                                                    if (win.active_key == edit_key)
+                                                        win.active_key.clear();
+                                                    explorer_queue_set_property(tree_snap->generation,
+                                                                                node_index, entry.name, buffer,
+                                                                                entry.kind, false);
+                                                }
+                                                else if (activated)
+                                                {
+                                                    win.active_key = edit_key;
+                                                }
+                                                if (deactivated && win.active_key == edit_key)
+                                                    win.active_key.clear();
+                                            }
+                                            PopStyleColor(4);
+                                            PopStyleVar(2);
+                                        }
+                                    }
+                                    pdl->AddLine(ImVec2(px + 12.0f * scale, row_y + row_h - 0.5f),
+                                                 ImVec2(px + pw - 12.0f * scale, row_y + row_h - 0.5f),
+                                                 IM_COL32(255, 255, 255, 10), 1.0f);
+                                    PopID();
+                                    row_y += row_h;
+                                }
+                                py += list_h + 14.0f * scale;
+                            }
+                        }
+                    }
+
+                    SetCursorScreenPos(ImVec2(px, py + 8.0f * scale));
+                    Dummy(ImVec2(1.0f, 1.0f));
+                }
+                EndChild();
+                PopStyleVar();
+                PopStyleColor();
+                PopFont();
+            }
+            End();
+            PopStyleColor(2);
+            PopStyleVar(2);
+            win.open = open;
+            if (!win.open)
+            {
+                g_property_windows.erase(g_property_windows.begin() + static_cast<std::ptrdiff_t>(wi));
+                g_property_window_count.store(static_cast<int>(g_property_windows.size()),
+                                              std::memory_order_relaxed);
+                continue;
+            }
+            ++wi;
+        }
+        g_property_window_count.store(static_cast<int>(g_property_windows.size()),
+                                      std::memory_order_relaxed);
+    }
+
+    // ---------- Floating script viewer windows ----------
+    {
+        ImFont* win_ui_font = explorer_body_font();
+        ImFont* mono = explorer_window_mono_font();
+        for (size_t i = 0; i < g_script_windows.size();)
+        {
+            script_viewer_window_t& win = g_script_windows[i];
+            const float max_w = ImMax(360.0f * scale, viewport->WorkSize.x - 80.0f * scale);
+            const float max_h = ImMax(260.0f * scale, viewport->WorkSize.y - 80.0f * scale);
+            const float default_w = ImMin(780.0f * scale, max_w);
+            const float default_h = ImMin(560.0f * scale, max_h);
+            if (!win.placed)
+            {
+                win.placed = true;
+                const float off = static_cast<float>(g_script_windows.size() % 5) * 26.0f * scale;
+                win.pos = ImVec2(viewport->WorkPos.x + (viewport->WorkSize.x - default_w) * 0.5f - 90.0f * scale + off,
+                                 viewport->WorkPos.y + (viewport->WorkSize.y - default_h) * 0.5f + off);
+            }
+            SetNextWindowSize(ImVec2(default_w, default_h), ImGuiCond_FirstUseEver);
+            SetNextWindowPos(win.pos, ImGuiCond_FirstUseEver);
+            PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f * scale);
+            PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+            PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.043f, 0.043f, 0.051f, 0.99f));
+            PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.20f, 0.23f, 1.0f));
+            bool open = win.open;
+            const std::string window_title = "###orion_script_" + std::to_string(win.id);
+            const bool visible =
+                Begin(window_title.c_str(), nullptr,
+                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            if (visible)
+            {
+                if (win.focus)
+                {
+                    SetWindowFocus();
+                    win.focus = false;
+                }
+                bool header_close = false;
+                const float header_h = draw_window_header("##script_drag", win.title, "Decompiled Script", "", true,
+                                                          scale, &header_close);
+                if (header_close)
+                    open = false;
+
+                const ImVec2 wp = GetWindowPos();
+                const ImVec2 ws = GetWindowSize();
+                const float body_pad = 10.0f * scale;
+                const float btn_h = 28.0f * scale;
+                const float toolbar_y = wp.y + header_h + 8.0f * scale;
+
+                PushFont(win_ui_font);
+                const float copy_w = CalcTextSize("Copy").x + 28.0f * scale;
+                const float save_w = CalcTextSize("Save").x + 28.0f * scale;
+                SetCursorScreenPos(ImVec2(wp.x + body_pad, toolbar_y));
+                if (browser_button("##script_win_copy", "Copy", copy_w, btn_h, false))
+                    SetClipboardText(win.editor.GetText().c_str());
+                SetCursorScreenPos(ImVec2(wp.x + body_pad + copy_w + 8.0f * scale, toolbar_y));
+                if (browser_button("##script_win_save", "Save", save_w, btn_h, false))
+                    launch_save_file_dialog(win.title, win.editor.GetText());
+
+                char lines_buf[64];
+                snprintf(lines_buf, sizeof(lines_buf), "%d lines", win.editor.GetTotalLines());
+                const ImVec2 lts = CalcTextSize(lines_buf);
+                ImDrawList* odl = GetWindowDrawList();
+                odl->AddText(ImVec2(wp.x + ws.x - body_pad - lts.x, toolbar_y + (btn_h - lts.y) * 0.5f),
+                             kTextMuted, lines_buf);
+                PopFont();
+
+                const float editor_y = toolbar_y + btn_h + 8.0f * scale;
+                SetCursorScreenPos(ImVec2(wp.x + 8.0f * scale, editor_y));
+                if (mono)
+                    PushFont(mono);
+                win.editor.Render("##script_win_editor",
+                                  ImVec2(ImMax(120.0f * scale, ws.x - 16.0f * scale),
+                                         ImMax(80.0f * scale, wp.y + ws.y - editor_y - 8.0f * scale)),
+                                  false);
+                if (mono)
+                    PopFont();
+            }
+            End();
+            PopStyleColor(2);
+            PopStyleVar(2);
+            win.open = open;
+            if (!win.open)
+            {
+                g_script_windows.erase(g_script_windows.begin() + static_cast<std::ptrdiff_t>(i));
+                g_script_window_count.store(static_cast<int>(g_script_windows.size()),
+                                            std::memory_order_relaxed);
+                continue;
+            }
+            ++i;
+        }
+        g_script_window_count.store(static_cast<int>(g_script_windows.size()), std::memory_order_relaxed);
+    }
+
+    // ---------- Studio-style world editing tools ----------
+    {
+        const ImVec2 mouse = GetMousePos();
+        const bool ui_hovered = GetIO().WantCaptureMouse;
+        const bool gizmo_active = g_editor_tool == editor_tool_t::move ||
+                                  g_editor_tool == editor_tool_t::rotate ||
+                                  g_editor_tool == editor_tool_t::scale;
+        const bool any_tool = g_editor_tool != editor_tool_t::none;
+        if (gizmo_active && !g_tool_poll_pending.load(std::memory_order_acquire))
+            tool_request_poll();
+
+        tool_overlay_state_t st;
+        {
+            std::lock_guard<std::mutex> lock(g_tool_state_mutex);
+            st = g_tool_state;
+        }
+
+        static bool dragging = false;
+        static int drag_axis = -1;
+        static ImVec2 last_mouse(0.0f, 0.0f);
+        static float last_angle = 0.0f;
+        static bool drag_moved = false;
+        static bool pick_armed = false;
+        static ImVec2 pick_start(0.0f, 0.0f);
+        static int hover_axis = -1;
+        static int hover_ring_axis = 0;
+
+        const float handle_hit = 14.0f * scale;
+        hover_axis = -1;
+        hover_ring_axis = 0;
+        if (gizmo_active && st.has_target && st.on_screen)
+        {
+            const ImVec2 center(st.sx, st.sy);
+            if (g_editor_tool == editor_tool_t::rotate)
+            {
+                float best = 12.0f * scale;
+                for (int a = 0; a < 3; ++a)
+                {
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        const int j = (i + 1) % 16;
+                        const ImVec2 p0(st.ring_x[a][i], st.ring_y[a][i]);
+                        const ImVec2 p1(st.ring_x[a][j], st.ring_y[a][j]);
+                        if ((p0.x == 0.0f && p0.y == 0.0f) || (p1.x == 0.0f && p1.y == 0.0f))
+                            continue;
+                        const float d = tool_dist_point_segment(mouse, p0, p1);
+                        if (d < best)
+                        {
+                            best = d;
+                            hover_ring_axis = a + 1;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                float best = handle_hit;
+                for (int i = 0; i < 3; ++i)
+                {
+                    const ImVec2 tip(st.ax[i], st.ay[i]);
+                    if (tip.x == 0.0f && tip.y == 0.0f)
+                        continue;
+                    const float d = tool_dist_point_segment(mouse, center, tip);
+                    if (d < best)
+                    {
+                        best = d;
+                        hover_axis = i + 1;
+                    }
+                }
+                const float cdx = mouse.x - center.x;
+                const float cdy = mouse.y - center.y;
+                if (std::sqrt(cdx * cdx + cdy * cdy) <= 13.0f * scale)
+                    hover_axis = 0;
+            }
+        }
+
+        if (!any_tool)
+        {
+            dragging = false;
+            drag_axis = -1;
+            pick_armed = false;
+        }
+        else if (!gizmo_active)
+        {
+            dragging = false;
+            drag_axis = -1;
+            pick_armed = false;
+            if (!ui_hovered && IsMouseClicked(ImGuiMouseButton_Left))
+                tool_queue_pick(mouse.x, mouse.y);
+        }
+        else
+        {
+            const bool left_clicked = !ui_hovered && IsMouseClicked(ImGuiMouseButton_Left);
+            const bool left_down = IsMouseDown(ImGuiMouseButton_Left);
+            const bool left_released = IsMouseReleased(ImGuiMouseButton_Left);
+            if (!dragging && !pick_armed && left_clicked)
+            {
+                const bool on_handle =
+                    (g_editor_tool == editor_tool_t::rotate) ? (hover_ring_axis > 0) : (hover_axis >= 0);
+                if (on_handle)
+                {
+                    dragging = true;
+                    drag_moved = false;
+                    last_mouse = mouse;
+                    if (g_editor_tool == editor_tool_t::rotate)
+                    {
+                        drag_axis = hover_ring_axis;
+                        last_angle = std::atan2(mouse.y - st.sy, mouse.x - st.sx);
+                    }
+                    else
+                    {
+                        drag_axis = hover_axis;
+                    }
+                }
+                else
+                {
+                    pick_armed = true;
+                    pick_start = mouse;
+                }
+            }
+            if (dragging)
+            {
+                if (left_down)
+                {
+                    const float dx = mouse.x - last_mouse.x;
+                    const float dy = mouse.y - last_mouse.y;
+                    last_mouse = mouse;
+                    if (std::fabs(dx) + std::fabs(dy) > 0.001f)
+                    {
+                        drag_moved = true;
+                        if (g_editor_tool == editor_tool_t::rotate)
+                        {
+                            const float ang = std::atan2(mouse.y - st.sy, mouse.x - st.sx);
+                            float delta = ang - last_angle;
+                            while (delta > 3.14159265f)
+                                delta -= 6.2831853f;
+                            while (delta < -3.14159265f)
+                                delta += 6.2831853f;
+                            last_angle = ang;
+                            if (std::fabs(delta) > 0.0001f && drag_axis >= 1 && drag_axis <= 3)
+                                tool_queue_rotate(drag_axis, delta);
+                        }
+                        else if (drag_axis >= 1 && drag_axis <= 3)
+                        {
+                            const int ai = drag_axis - 1;
+                            const float vx = st.ax[ai] - st.sx;
+                            const float vy = st.ay[ai] - st.sy;
+                            const float len = std::sqrt(vx * vx + vy * vy);
+                            if (len > 4.0f * scale)
+                            {
+                                const float along_px = (dx * vx + dy * vy) / len;
+                                const float world_delta = along_px * (st.world_len / len);
+                                if (g_editor_tool == editor_tool_t::scale)
+                                {
+                                    const float factor = 1.0f + world_delta / ImMax(st.world_len, 0.25f);
+                                    if (factor > 0.05f && factor < 20.0f)
+                                        tool_queue_scale(drag_axis, factor);
+                                }
+                                else
+                                {
+                                    tool_queue_move_axis(drag_axis, world_delta);
+                                }
+                            }
+                        }
+                        else if (drag_axis == 0 && g_editor_tool == editor_tool_t::move)
+                        {
+                            tool_queue_move_plane(dx, dy);
+                        }
+                    }
+                }
+                if (left_released || !left_down)
+                {
+                    dragging = false;
+                    drag_axis = -1;
+                }
+            }
+            else if (pick_armed)
+            {
+                if (left_down)
+                {
+                    const float mdx = mouse.x - pick_start.x;
+                    const float mdy = mouse.y - pick_start.y;
+                    if (mdx * mdx + mdy * mdy > 16.0f)
+                        pick_armed = false;
+                }
+                if (left_released)
+                {
+                    pick_armed = false;
+                    tool_queue_pick(pick_start.x, pick_start.y);
+                }
+            }
+        }
+
+        if (gizmo_active && st.has_target && st.on_screen)
+        {
+            ImDrawList* fdl = GetForegroundDrawList(viewport);
+            const ImVec2 center(st.sx, st.sy);
+            if (g_editor_tool == editor_tool_t::rotate)
+            {
+                const ImU32 ring_colors[3] = {IM_COL32(255, 92, 92, 225), IM_COL32(102, 232, 128, 225),
+                                               IM_COL32(108, 164, 255, 225)};
+                for (int a = 0; a < 3; ++a)
+                {
+                    const bool hl = (dragging && drag_axis == a + 1) ||
+                                    (!dragging && hover_ring_axis == a + 1);
+                    const ImU32 col = hl ? IM_COL32(255, 255, 255, 255) : ring_colors[a];
+                    const float thickness = (hl ? 3.8f : 2.4f) * scale;
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        const int j = (i + 1) % 16;
+                        const ImVec2 p0(st.ring_x[a][i], st.ring_y[a][i]);
+                        const ImVec2 p1(st.ring_x[a][j], st.ring_y[a][j]);
+                        if ((p0.x == 0.0f && p0.y == 0.0f) || (p1.x == 0.0f && p1.y == 0.0f))
+                            continue;
+                        fdl->AddLine(p0, p1, col, thickness);
+                    }
+                }
+                fdl->AddCircleFilled(center, 4.5f * scale, IM_COL32(235, 238, 250, 230));
+                fdl->AddCircle(center, 7.5f * scale, IM_COL32(18, 18, 22, 220), 0, 1.6f * scale);
+            }
+            else
+            {
+                const ImU32 axis_colors[3] = {IM_COL32(255, 92, 92, 235), IM_COL32(102, 232, 128, 235),
+                                              IM_COL32(108, 164, 255, 235)};
+                for (int i = 0; i < 3; ++i)
+                {
+                    const ImVec2 tip(st.ax[i], st.ay[i]);
+                    const float dx = tip.x - center.x;
+                    const float dy = tip.y - center.y;
+                    const float len = std::sqrt(dx * dx + dy * dy);
+                    if (len < 3.0f * scale)
+                        continue;
+                    const bool hl = (dragging && drag_axis == i + 1) || (!dragging && hover_axis == i + 1);
+                    ImU32 col = hl ? IM_COL32(255, 255, 255, 255) : axis_colors[i];
+                    fdl->AddLine(center, tip, col, (hl ? 4.2f : 3.0f) * scale);
+                    const ImVec2 dir(dx / len, dy / len);
+                    const ImVec2 perp(-dir.y, dir.x);
+                    if (g_editor_tool == editor_tool_t::scale)
+                    {
+                        const float hs = (hl ? 6.5f : 5.0f) * scale;
+                        fdl->AddRectFilled(ImVec2(tip.x - hs, tip.y - hs), ImVec2(tip.x + hs, tip.y + hs), col,
+                                           2.0f * scale);
+                        fdl->AddRect(ImVec2(tip.x - hs, tip.y - hs), ImVec2(tip.x + hs, tip.y + hs),
+                                     IM_COL32(18, 18, 22, 230), 2.0f * scale, 0, 1.2f * scale);
+                    }
+                    else
+                    {
+                        const float ah = (hl ? 11.0f : 9.0f) * scale;
+                        const ImVec2 tip_end(tip.x + dir.x * ah, tip.y + dir.y * ah);
+                        const ImVec2 base(tip.x - dir.x * 1.5f * scale, tip.y - dir.y * 1.5f * scale);
+                        const ImVec2 b1(base.x + perp.x * 5.0f * scale, base.y + perp.y * 5.0f * scale);
+                        const ImVec2 b2(base.x - perp.x * 5.0f * scale, base.y - perp.y * 5.0f * scale);
+                        fdl->AddTriangleFilled(tip_end, b1, b2, col);
+                    }
+                    const char* axis_label = i == 0 ? "X" : (i == 1 ? "Y" : "Z");
+                    fdl->AddText(ImVec2(tip.x + 7.0f * scale, tip.y - 7.0f * scale), col, axis_label);
+                }
+                const bool center_hl = (dragging && drag_axis == 0) || (!dragging && hover_axis == 0);
+                fdl->AddCircleFilled(center, (center_hl ? 6.0f : 4.8f) * scale,
+                                     center_hl ? IM_COL32(255, 255, 255, 240) : IM_COL32(225, 228, 242, 200));
+                fdl->AddCircle(center, (center_hl ? 8.5f : 7.2f) * scale, IM_COL32(18, 18, 22, 225), 0,
+                               1.6f * scale);
+            }
+        }
+    }
 }
