@@ -77,6 +77,12 @@ PolledMarker& McpMarker()
     return marker;
 }
 
+PolledMarker& FpsOverlayMarker()
+{
+    static PolledMarker marker;
+    return marker;
+}
+
 bool PollMarker(PolledMarker& marker, const wchar_t* name)
 {
     const ULONGLONG now = GetTickCount64();
@@ -151,6 +157,11 @@ bool McpEnabled()
     return PollMarker(McpMarker(), L"mcp.on");
 }
 
+bool FpsOverlayEnabled()
+{
+    return PollMarker(FpsOverlayMarker(), L"fps-overlay.on");
+}
+
 void SetOthEnabled(bool enabled)
 {
     SetMarkerPresent(L"oth.off", !enabled);
@@ -189,5 +200,11 @@ void SetMcpEnabled(bool enabled)
 {
     SetMarkerPresent(L"mcp.on", enabled);
     UpdatePolledMarker(McpMarker(), enabled);
+}
+
+void SetFpsOverlayEnabled(bool enabled)
+{
+    SetMarkerPresent(L"fps-overlay.on", enabled);
+    UpdatePolledMarker(FpsOverlayMarker(), enabled);
 }
 } // namespace FeatureGates

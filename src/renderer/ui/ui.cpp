@@ -6558,7 +6558,7 @@ void module::core::graphics::ui::c_ui::draw()
                             // INTERFACE
                             section_label("INTERFACE");
                             {
-                                const int rows = 7;
+                                const int rows = 8;
                                 const float top = y;
                                 card(rows * row_h + 8.0f * scale);
                                 float ry = top + 4.0f * scale;
@@ -6583,6 +6583,13 @@ void module::core::graphics::ui::c_ui::draw()
                                 if (toggle_row("##set_internal", "Internal UI", internal_desc.c_str(), &internal, ry,
                                                false))
                                     FeatureGates::SetInternalUIEnabled(internal);
+                                ry += row_h;
+
+                                bool fps_overlay = FeatureGates::FpsOverlayEnabled();
+                                if (toggle_row("##set_fps_overlay", "FPS counter",
+                                               "Show a small FPS readout in the top-right corner", &fps_overlay, ry,
+                                               false))
+                                    FeatureGates::SetFpsOverlayEnabled(fps_overlay);
                                 ry += row_h;
 
                                 // Custom Toggle Keybind row
