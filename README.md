@@ -33,3 +33,11 @@ msbuild Orion.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v1
 ### Output
 - `build/bin/x64/Release/Module.dll`
 - `build/bin/x64/Release/decompiler.exe`
+
+## MCP server (optional)
+
+A local [Model Context Protocol](https://modelcontextprotocol.io) server lets AI tools such as Claude Code use the running client. It is **off by default**; turn it on in Settings → General → "MCP server".
+
+- Streamable HTTP on `127.0.0.1:38210/mcp` (next free port up to 38229), loopback only, bearer-token auth. The token lives in `%LOCALAPPDATA%\Orion\mcp.token`.
+- "Copy command" in the same settings card copies a ready-made `claude mcp add --transport http ...` command.
+- Tools: `execute_luau`, `get_console`, `explorer_get_children`, `explorer_find`, `explorer_get_properties`, `decompile_script`, `get_game_info`. They run on the game thread and only answer while a game is loaded.
