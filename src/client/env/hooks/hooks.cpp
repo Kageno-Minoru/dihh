@@ -215,6 +215,14 @@ const char* const kDefaultDisabledServiceNames[] = {
     "FileManagerService",
     "TextChatService",
     "CaptureService",
+    // Popular hubs (Infinite Yield and friends) resolve game:GetService for a
+    // fixed list of services at load time; when one of them throws, the whole
+    // script aborts with "Invalid Service: <name>" before the UI ever opens.
+    // Keep these available by default — users can still turn them back on in
+    // Settings > Blocklist.
+    "AvatarEditorService",
+    "LinkingService",
+    "BrowserService",
 };
 
 std::filesystem::path BlockListConfigPath()
@@ -232,7 +240,7 @@ void SaveBlockListConfigLocked()
     try
     {
         nlohmann::json root;
-        root["schema"] = 3;
+        root["schema"] = 4;
         root["disabled_functions"] = nlohmann::json::array();
         for (const auto& name : g_disabled_funcs)
             root["disabled_functions"].push_back(name);
@@ -300,6 +308,16 @@ void LoadBlockListConfig()
         // Schema 2 predates CaptureService being default-off; keep the rest of
         // the user's explicit service choices intact.
         g_disabled_services.insert("CaptureService");
+    }
+
+    // Schemas before 4 were written while AvatarEditorService and friends were
+    // hard-blocked, so existing configs carry them as "blocked" even though
+    // they are default-off now. Un-disable them unless the user explicitly
+    // re-enabled the block in a schema >= 4 config (Settings > Blocklist).
+    if (schema_version < 4)
+    {
+        for (const char* name : kDefaultDisabledServiceNames)
+            g_disabled_services.erase(name);
     }
 }
 
