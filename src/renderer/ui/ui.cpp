@@ -2705,7 +2705,8 @@ void browser_fetch_thumbnails(std::vector<std::string> urls)
     // One blocking HTTP round-trip per image serially made a page of banners
     // trickle in over tens of seconds; run a small worker pool instead. This
     // function already runs on a detached thread, so joining workers is fine.
-    auto fetch_one = [](const std::string& url) {
+    auto fetch_one = [](const std::string& url)
+    {
         {
             std::lock_guard<std::mutex> lock(browser_thumb_mutex());
             if (browser_thumbs().size() >= 120)
@@ -2748,10 +2749,12 @@ void browser_fetch_thumbnails(std::vector<std::string> urls)
     std::vector<std::thread> pool;
     pool.reserve(workers);
     for (size_t w = 0; w < workers; ++w)
-        pool.emplace_back([&urls, &fetch_one, w, workers]() {
-            for (size_t i = w; i < urls.size(); i += workers)
-                fetch_one(urls[i]);
-        });
+        pool.emplace_back(
+            [&urls, &fetch_one, w, workers]()
+            {
+                for (size_t i = w; i < urls.size(); i += workers)
+                    fetch_one(urls[i]);
+            });
     for (auto& t : pool)
         t.join();
 }
@@ -3455,8 +3458,8 @@ bool explorer_resolve_ref(uint64_t& generation, int& node_id, const std::string&
     auto snap = tree_get_snapshot();
     if (!snap || !snap->valid)
         return false;
-    if (generation == snap->generation && node_id >= 0 &&
-        node_id < static_cast<int>(snap->nodes.size()) && snap->nodes[node_id].path == path)
+    if (generation == snap->generation && node_id >= 0 && node_id < static_cast<int>(snap->nodes.size()) &&
+        snap->nodes[node_id].path == path)
         return true;
     for (int i = 0; i < static_cast<int>(snap->nodes.size()); ++i)
     {
@@ -4290,8 +4293,8 @@ std::shared_ptr<const props_snapshot_t> props_get_snapshot(const std::string& pa
     return it == g_props_snapshots.end() ? nullptr : it->second;
 }
 
-void explorer_queue_set_property(uint64_t generation, int node_id, std::string path, std::string name,
-                                 std::string text, int kind, bool bool_value)
+void explorer_queue_set_property(uint64_t generation, int node_id, std::string path, std::string name, std::string text,
+                                 int kind, bool bool_value)
 {
     module::core::graphics::ui::c_ui::queue_callback(
         [generation, node_id, path = std::move(path), name = std::move(name), text = std::move(text), kind,
@@ -6384,9 +6387,9 @@ void module::core::graphics::ui::c_ui::draw()
                     // ── Settings ──
                     static int settings_section = 0;
                     static bool settings_reset_scroll = false;
-                    static const char* kSettingsTabs[] = {"Interface", "Performance", "SaveInstance", "Auto-Exec",
-                                                          "Libraries", "Emulator",    "Updates",      "Blocklist",
-                                                          "About"};
+                    static const char* kSettingsTabs[] = {"Interface", "Performance", "SaveInstance",
+                                                          "Auto-Exec", "Libraries",   "Emulator",
+                                                          "Updates",   "Blocklist",   "About"};
                     static const char* kSettingsSubtitles[] = {
                         "Overlay, keybind and diagnostic options",
                         "FPS cap, AFK rendering and server tools",
@@ -6398,7 +6401,7 @@ void module::core::graphics::ui::c_ui::draw()
                         "Choose which APIs and services are blocked for scripts",
                         "Version, target build and credits",
                     };
-                    static const int kSettingsIcons[] = {ICON_SETTINGS, ICON_PULSE, ICON_SAVE, ICON_PLAY, ICON_CODE,
+                    static const int kSettingsIcons[] = {ICON_SETTINGS, ICON_PULSE,   ICON_SAVE, ICON_PLAY, ICON_CODE,
                                                          ICON_PLUG,     ICON_REFRESH, ICON_STOP, ICON_GLOBE};
                     constexpr int kSettingsTabCount =
                         static_cast<int>(sizeof(kSettingsTabs) / sizeof(kSettingsTabs[0]));
@@ -6979,9 +6982,8 @@ void module::core::graphics::ui::c_ui::draw()
                                     card(card_h);
                                     sdl->AddText(ImVec2(x + card_pad, top + 13.0f * scale), kTextPrimary,
                                                  "Quick profiles");
-                                    sdl->AddText(GetFont(), GetFontSize(),
-                                                 ImVec2(x + card_pad, top + 33.0f * scale), kTextMuted, prof_desc,
-                                                 nullptr, desc_w);
+                                    sdl->AddText(GetFont(), GetFontSize(), ImVec2(x + card_pad, top + 33.0f * scale),
+                                                 kTextMuted, prof_desc, nullptr, desc_w);
                                     float cx = x + card_pad;
                                     for (int pi = 0; pi < 4; ++pi)
                                     {
@@ -7000,9 +7002,8 @@ void module::core::graphics::ui::c_ui::draw()
                                         }
                                         cx += preset_w + 5.0f * scale;
                                     }
-                                    SetCursorScreenPos(
-                                        ImVec2(x + w - card_pad - reset_w,
-                                               reset_below ? chip_y + preset_h + 8.0f * scale : chip_y));
+                                    SetCursorScreenPos(ImVec2(x + w - card_pad - reset_w,
+                                                              reset_below ? chip_y + preset_h + 8.0f * scale : chip_y));
                                     if (browser_button("##si_reset", "Reset defaults", reset_w, preset_h, false))
                                     {
                                         si_cfg = SaveInstanceSettings::Defaults();
@@ -7658,7 +7659,6 @@ void module::core::graphics::ui::c_ui::draw()
                             }
                         }
 
-
                         if (settings_section == 8)
                         {
                             // ABOUT
@@ -8252,19 +8252,18 @@ void module::core::graphics::ui::c_ui::draw()
                             if (props_node < 0)
                                 props_open = false;
                         }
-                        const tree_node_t* pnode =
-                            (props_open && snapshot && snapshot->valid && props_node >= 0 &&
-                             props_node < static_cast<int>(snapshot->nodes.size()))
-                                ? &snapshot->nodes[props_node]
-                                : nullptr;
+                        const tree_node_t* pnode = (props_open && snapshot && snapshot->valid && props_node >= 0 &&
+                                                    props_node < static_cast<int>(snapshot->nodes.size()))
+                                                       ? &snapshot->nodes[props_node]
+                                                       : nullptr;
                         if (props_open && !pnode)
                             props_open = false;
                         if (props_open && pnode)
                         {
                             auto pcached = props_get_snapshot(props_path);
-                            const bool phave_current =
-                                pcached && pcached->valid && snapshot->valid &&
-                                pcached->generation == snapshot->generation && pcached->node_id == props_node;
+                            const bool phave_current = pcached && pcached->valid && snapshot->valid &&
+                                                       pcached->generation == snapshot->generation &&
+                                                       pcached->node_id == props_node;
                             const uint64_t pforce = g_props_force_epoch.load(std::memory_order_relaxed);
                             if ((!phave_current || props_force_seen != pforce) &&
                                 !g_props_request_pending.load(std::memory_order_acquire))
@@ -8287,8 +8286,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                                 // Header: instance name, class underneath, close at the corner.
                                 const float close_sz = 24.0f * scale;
-                                const ImVec2 close_pos(porg.x + psz.x - close_sz - 8.0f * scale,
-                                                       porg.y + 8.0f * scale);
+                                const ImVec2 close_pos(porg.x + psz.x - close_sz - 8.0f * scale, porg.y + 8.0f * scale);
                                 SetCursorScreenPos(close_pos);
                                 PushID("##props_pane_close");
                                 const bool close_clicked =
@@ -8337,10 +8335,10 @@ void module::core::graphics::ui::c_ui::draw()
                                     float sy = sorg.y + 4.0f * scale - sscroll;
 
                                     auto props = props_get_snapshot(props_path);
-                                    const bool props_current =
-                                        props && props->valid && snapshot &&
-                                        props->generation == snapshot->generation &&
-                                        props->node_id == props_node && props->path == props_path;
+                                    const bool props_current = props && props->valid && snapshot &&
+                                                               props->generation == snapshot->generation &&
+                                                               props->node_id == props_node &&
+                                                               props->path == props_path;
                                     const bool props_display = props && props->valid && props->path == props_path;
                                     if (props_current && props->serial != props_seen_serial)
                                     {
@@ -8359,17 +8357,18 @@ void module::core::graphics::ui::c_ui::draw()
                                     if (!props_display)
                                     {
                                         std::string msg = "Loading properties...";
-                                        if (props && props->path == props_path && !props->error.empty() && !props->valid)
+                                        if (props && props->path == props_path && !props->error.empty() &&
+                                            !props->valid)
                                             msg = props->error;
                                         sdl2->AddText(ImVec2(sorg.x + ppad, sy), kTextMuted, msg.c_str());
                                         sy += 28.0f * scale;
                                     }
                                     else
                                     {
-                                        auto category_of = [](const std::string& n) -> const char* {
-                                            auto has = [&](const char* needle) {
-                                                return n.find(needle) != std::string::npos;
-                                            };
+                                        auto category_of = [](const std::string& n) -> const char*
+                                        {
+                                            auto has = [&](const char* needle)
+                                            { return n.find(needle) != std::string::npos; };
                                             if (n == "Name" || n == "ClassName" || n == "Parent" || n == "Archivable" ||
                                                 n == "UniqueId")
                                                 return "Data";
@@ -8377,14 +8376,15 @@ void module::core::graphics::ui::c_ui::draw()
                                                 n == "Rotation" || n == "Scale" || has("Pivot") || has("Velocity") ||
                                                 has("Assembly") || has("Vector"))
                                                 return "Transform";
-                                            if (has("Transparency") || has("Color") || n == "Material" || has("Texture") ||
-                                                has("Mesh") || n == "Font" || has("Text") || has("Image") ||
-                                                has("Background") || n == "Visible" || n == "ZIndex" || n == "Anchor" ||
-                                                n == "CanCollide" || n == "BrickColor")
+                                            if (has("Transparency") || has("Color") || n == "Material" ||
+                                                has("Texture") || has("Mesh") || n == "Font" || has("Text") ||
+                                                has("Image") || has("Background") || n == "Visible" || n == "ZIndex" ||
+                                                n == "Anchor" || n == "CanCollide" || n == "BrickColor")
                                                 return "Appearance";
                                             return "Behavior";
                                         };
-                                        static const char* const kCats[] = {"Appearance", "Data", "Transform", "Behavior"};
+                                        static const char* const kCats[] = {"Appearance", "Data", "Transform",
+                                                                            "Behavior"};
 
                                         int shown_total = 0;
                                         for (const char* cat : kCats)
@@ -8417,8 +8417,9 @@ void module::core::graphics::ui::c_ui::draw()
                                                     props_collapsed.insert(cat);
                                             }
                                             if (head_hovered)
-                                                sdl2->AddRectFilled(head_pos, ImVec2(head_pos.x + spw, head_pos.y + head_h),
-                                                                  IM_COL32(255, 255, 255, 8), 5.0f * scale);
+                                                sdl2->AddRectFilled(head_pos,
+                                                                    ImVec2(head_pos.x + spw, head_pos.y + head_h),
+                                                                    IM_COL32(255, 255, 255, 8), 5.0f * scale);
                                             const ImVec2 hac(head_pos.x + 9.0f * scale, head_pos.y + head_h * 0.5f);
                                             const float has2 = 4.5f * scale;
                                             const ImU32 hcol = head_hovered ? kTextPrimary : kTextSecondary;
@@ -8456,7 +8457,8 @@ void module::core::graphics::ui::c_ui::draw()
                                                 const float val_w = spw * 0.54f - 8.0f * scale;
                                                 sdl2->PushClipRect(
                                                     ImVec2(name_x, sy),
-                                                    ImVec2(ImMax(name_x + 24.0f * scale, val_x - 4.0f * scale), sy + row_h2),
+                                                    ImVec2(ImMax(name_x + 24.0f * scale, val_x - 4.0f * scale),
+                                                           sy + row_h2),
                                                     true);
                                                 sdl2->AddText(ImVec2(name_x, sy + (row_h2 - GetFontSize()) * 0.5f),
                                                               entry.kind != 0 ? kTextPrimary : kTextSecondary,
@@ -8467,16 +8469,16 @@ void module::core::graphics::ui::c_ui::draw()
                                                 {
                                                     auto oit = props_bool_overrides.find(entry.name);
                                                     bool bval = oit != props_bool_overrides.end() ? oit->second
-                                                                                                 : entry.bool_value;
+                                                                                                  : entry.bool_value;
                                                     SetCursorScreenPos(ImVec2(sorg.x + ppad + spw - 46.0f * scale,
-                                                                            sy + (row_h2 - 22.0f * scale) * 0.5f));
+                                                                              sy + (row_h2 - 22.0f * scale) * 0.5f));
                                                     if (draw_toggle("##props_pane_bool", &bval, scale))
                                                     {
                                                         props_bool_overrides[entry.name] = bval;
                                                         props_bool_tick = GetTickCount64();
-                                                        explorer_queue_set_property(
-                                                            snapshot->generation, props_node, props_path,
-                                                            entry.name, bval ? "true" : "false", 3, bval);
+                                                        explorer_queue_set_property(snapshot->generation, props_node,
+                                                                                    props_path, entry.name,
+                                                                                    bval ? "true" : "false", 3, bval);
                                                     }
                                                 }
                                                 else if (entry.kind != 0 && entry.name != "ClassName" &&
@@ -8493,8 +8495,7 @@ void module::core::graphics::ui::c_ui::draw()
                                                         float text_x = val_x + 2.0f * scale;
                                                         ImU32 swatch = 0;
                                                         unsigned rgb[3] = {};
-                                                        const bool is_color =
-                                                            explorer_hex_color(shown, &swatch, rgb);
+                                                        const bool is_color = explorer_hex_color(shown, &swatch, rgb);
                                                         bool swatch_clicked = false;
                                                         if (is_color)
                                                         {
@@ -8504,29 +8505,28 @@ void module::core::graphics::ui::c_ui::draw()
                                                                                 sy + row_h2 - 7.0f * scale);
                                                             SetCursorScreenPos(sw_min);
                                                             PushID("##props_swatch");
-                                                            swatch_clicked = InvisibleButton(
-                                                                "##swbtn", ImVec2(sw_max.x - sw_min.x,
-                                                                                   sw_max.y - sw_min.y));
+                                                            swatch_clicked =
+                                                                InvisibleButton("##swbtn", ImVec2(sw_max.x - sw_min.x,
+                                                                                                  sw_max.y - sw_min.y));
                                                             const bool sw_hover = IsItemHovered();
                                                             PopID();
-                                                            const ImU32 border = sw_hover
-                                                                ? IM_COL32(255, 255, 255, 120)
-                                                                : IM_COL32(255, 255, 255, 40);
+                                                            const ImU32 border = sw_hover ? IM_COL32(255, 255, 255, 120)
+                                                                                          : IM_COL32(255, 255, 255, 40);
                                                             sdl2->AddRectFilled(sw_min, sw_max, swatch, 4.0f * scale);
                                                             sdl2->AddRect(sw_min, sw_max, border, 4.0f * scale);
                                                             text_x = val_x + 24.0f * scale;
                                                         }
                                                         SetCursorScreenPos(ImVec2(text_x, sy + 2.0f * scale));
-                                                        const float text_w = ImMax(8.0f * scale, val_x + val_w - text_x);
+                                                        const float text_w =
+                                                            ImMax(8.0f * scale, val_x + val_w - text_x);
                                                         const bool value_clicked = InvisibleButton(
                                                             "##props_value", ImVec2(text_w, row_h2 - 4.0f * scale));
                                                         sdl2->PushClipRect(ImVec2(text_x, sy),
-                                                                           ImVec2(val_x + val_w, sy + row_h2),
-                                                                           true);
+                                                                           ImVec2(val_x + val_w, sy + row_h2), true);
                                                         sdl2->AddText(
                                                             ImVec2(text_x, sy + (row_h2 - GetFontSize()) * 0.5f),
                                                             (value_clicked || swatch_clicked) ? kTextPrimary
-                                                                                             : kTextSecondary,
+                                                                                              : kTextSecondary,
                                                             shown.c_str());
                                                         sdl2->PopClipRect();
                                                         if (swatch_clicked && is_color)
@@ -8562,9 +8562,9 @@ void module::core::graphics::ui::c_ui::draw()
                                                             SetKeyboardFocusHere();
                                                             props_focus_key.clear();
                                                         }
-                                                        const bool submitted = explorer_input_text(
-                                                            "##props_pane_value", &buffer,
-                                                            ImGuiInputTextFlags_EnterReturnsTrue);
+                                                        const bool submitted =
+                                                            explorer_input_text("##props_pane_value", &buffer,
+                                                                                ImGuiInputTextFlags_EnterReturnsTrue);
                                                         const bool deactivated = IsItemDeactivated();
                                                         const bool deactivated_edit = IsItemDeactivatedAfterEdit();
                                                         if (submitted || deactivated_edit)
@@ -8590,10 +8590,10 @@ void module::core::graphics::ui::c_ui::draw()
                                                                   kTextMuted, entry.display.c_str());
                                                     sdl2->PopClipRect();
                                                 }
-                                                sdl2->AddLine(ImVec2(sorg.x + ppad + 10.0f * scale, sy + row_h2 - 0.5f),
-                                                              ImVec2(sorg.x + ppad + spw - 10.0f * scale,
-                                                                     sy + row_h2 - 0.5f),
-                                                              IM_COL32(255, 255, 255, 8), 1.0f);
+                                                sdl2->AddLine(
+                                                    ImVec2(sorg.x + ppad + 10.0f * scale, sy + row_h2 - 0.5f),
+                                                    ImVec2(sorg.x + ppad + spw - 10.0f * scale, sy + row_h2 - 0.5f),
+                                                    IM_COL32(255, 255, 255, 8), 1.0f);
                                                 PopID();
                                                 sy += row_h2;
                                             }
@@ -8617,14 +8617,17 @@ void module::core::graphics::ui::c_ui::draw()
                                     PushStyleVar(ImGuiStyleVar_PopupRounding, 10.0f * scale);
                                     PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * scale);
                                     PushStyleVar(ImGuiStyleVar_GrabRounding, 6.0f * scale);
-                                    PushStyleColor(ImGuiCol_PopupBg, ColorConvertU32ToFloat4(IM_COL32(22, 23, 27, 255)));
+                                    PushStyleColor(ImGuiCol_PopupBg,
+                                                   ColorConvertU32ToFloat4(IM_COL32(22, 23, 27, 255)));
                                     PushStyleColor(ImGuiCol_Border, ColorConvertU32ToFloat4(kBorder));
                                     PushStyleColor(ImGuiCol_FrameBg, ColorConvertU32ToFloat4(kInputBg));
                                     PushStyleColor(ImGuiCol_FrameBgHovered, ColorConvertU32ToFloat4(kBgHover));
                                     PushStyleColor(ImGuiCol_FrameBgActive, ColorConvertU32ToFloat4(kBgActive));
                                     PushStyleColor(ImGuiCol_Button, ColorConvertU32ToFloat4(IM_COL32(45, 47, 54, 255)));
-                                    PushStyleColor(ImGuiCol_ButtonHovered, ColorConvertU32ToFloat4(IM_COL32(60, 63, 72, 255)));
-                                    PushStyleColor(ImGuiCol_ButtonActive, ColorConvertU32ToFloat4(IM_COL32(75, 78, 88, 255)));
+                                    PushStyleColor(ImGuiCol_ButtonHovered,
+                                                   ColorConvertU32ToFloat4(IM_COL32(60, 63, 72, 255)));
+                                    PushStyleColor(ImGuiCol_ButtonActive,
+                                                   ColorConvertU32ToFloat4(IM_COL32(75, 78, 88, 255)));
                                     if (BeginPopup("##props_color_popup"))
                                     {
                                         PushFont(pbold);
@@ -8632,20 +8635,16 @@ void module::core::graphics::ui::c_ui::draw()
                                         PopFont();
                                         Spacing();
                                         SetNextItemWidth(220.0f * scale);
-                                        ColorPicker3("##props_color_picker", props_color_value,
-                                                     ImGuiColorEditFlags_NoSidePreview |
-                                                         ImGuiColorEditFlags_NoSmallPreview |
-                                                         ImGuiColorEditFlags_PickerHueBar |
-                                                         ImGuiColorEditFlags_DisplayRGB |
-                                                         ImGuiColorEditFlags_DisplayHex |
-                                                         ImGuiColorEditFlags_InputRGB);
+                                        ColorPicker3(
+                                            "##props_color_picker", props_color_value,
+                                            ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoSmallPreview |
+                                                ImGuiColorEditFlags_PickerHueBar | ImGuiColorEditFlags_DisplayRGB |
+                                                ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_InputRGB);
                                         const bool edited = IsItemEdited();
                                         Spacing();
-                                        const bool apply_clicked =
-                                            Button("Apply", ImVec2(80.0f * scale, 0.0f));
+                                        const bool apply_clicked = Button("Apply", ImVec2(80.0f * scale, 0.0f));
                                         SameLine();
-                                        const bool cancel_clicked =
-                                            Button("Cancel", ImVec2(80.0f * scale, 0.0f));
+                                        const bool cancel_clicked = Button("Cancel", ImVec2(80.0f * scale, 0.0f));
                                         if (cancel_clicked)
                                         {
                                             CloseCurrentPopup();
@@ -9938,8 +9937,7 @@ void module::core::graphics::ui::c_ui::draw()
                             for (const auto& entry : props->props)
                             {
                                 if (!win.filter[0] || contains_icase(entry.name, win.filter) ||
-                                    contains_icase(entry.text, win.filter) ||
-                                    contains_icase(entry.display, win.filter))
+                                    contains_icase(entry.text, win.filter) || contains_icase(entry.display, win.filter))
                                     shown_props.push_back(&entry);
                             }
                             if (shown_props.empty())
@@ -10023,8 +10021,8 @@ void module::core::graphics::ui::c_ui::draw()
                                     float max_prev_w = 0.0f;
                                     if (!expanded)
                                     {
-                                        preview = entry.kind == 3 ? (entry.bool_value ? "true" : "false")
-                                                                 : entry.display;
+                                        preview =
+                                            entry.kind == 3 ? (entry.bool_value ? "true" : "false") : entry.display;
                                         const ImVec2 pts = CalcTextSize(preview.c_str());
                                         max_prev_w = pw * 0.42f;
                                         const float prev_w = ImMin(pts.x, max_prev_w);
@@ -10058,9 +10056,8 @@ void module::core::graphics::ui::c_ui::draw()
                                             {
                                                 win.bool_overrides[entry.name] = bool_val;
                                                 win.bool_click_tick = GetTickCount64();
-                                                explorer_queue_set_property(tree_snap->generation, node_index,
-                                                                            win.path, entry.name,
-                                                                            bool_val ? "true" : "false", 3,
+                                                explorer_queue_set_property(tree_snap->generation, node_index, win.path,
+                                                                            entry.name, bool_val ? "true" : "false", 3,
                                                                             bool_val);
                                             }
                                             pdl->AddText(

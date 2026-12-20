@@ -1,5 +1,4 @@
 #include "renderer/graphics.hpp"
-#include "renderer/ui/monaco_host.hpp"
 
 #include "client/env/libs/drawing/drawing.hpp"
 #include "client/env/libs/drawing/helpers/immediate.hpp"
@@ -8,6 +7,7 @@
 #include "core/features/feature_gates.hpp"
 #include "core/scheduler/scheduler.hpp"
 #include "renderer/render_chain.hpp"
+#include "renderer/ui/monaco_host.hpp"
 #include "renderer/ui/ui.hpp"
 
 #include <imgui/addons/imgui_notify.h>
@@ -208,8 +208,8 @@ void* upload_drawing_image(const void* data, size_t size, int* out_w, int* out_h
 
     do
     {
-        if (!factory && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                                 IID_PPV_ARGS(&factory))))
+        if (!factory &&
+            FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
             break;
         if (FAILED(factory->CreateStream(&stream)))
             break;
@@ -1187,8 +1187,7 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
     if (msg == WM_MOUSEACTIVATE && show_ui)
     {
         POINT cursor{};
-        if (GetCursorPos(&cursor) &&
-            module::core::graphics::ui::monaco::ContainsScreenPoint(cursor))
+        if (GetCursorPos(&cursor) && module::core::graphics::ui::monaco::ContainsScreenPoint(cursor))
             return MA_NOACTIVATE;
     }
 

@@ -266,7 +266,11 @@ const char* const kDefaultDisabledServiceNames[] = {
     "AvatarEditorService",
     "LinkingService",
     "BrowserService",
-    "FileManagerService", "TextChatService", "CaptureService", "StudioService", "MicroProfilerService",
+    "FileManagerService",
+    "TextChatService",
+    "CaptureService",
+    "StudioService",
+    "MicroProfilerService",
     "TestService",
 };
 

@@ -3,11 +3,10 @@
 #include "core/diagnostics/log.hpp"
 #include "renderer/graphics.hpp"
 
-#include <objbase.h>
 #include <WebView2.h>
 #include <WebView2EnvironmentOptions.h>
-
 #include <nlohmann/json.hpp>
+#include <objbase.h>
 
 #include <atomic>
 #include <cstring>
@@ -54,15 +53,15 @@ struct State
     std::atomic<bool> hover_pending{false};
     std::atomic<bool> hover_inside{false};
     std::atomic<bool> hover_leave{false};
-    ULONGLONG last_poll_ms = 0;    // host thread only
-    bool applied_visible = false;  // host thread only
-    bool owned = false;            // host thread only
+    ULONGLONG last_poll_ms = 0;   // host thread only
+    bool applied_visible = false; // host thread only
+    bool owned = false;           // host thread only
     HWND host = nullptr;
     HWND widget = nullptr;
     ICoreWebView2Controller* controller = nullptr;
     ICoreWebView2* webview = nullptr;
     RECT rect{0, 0, 0, 0};
-    RECT applied{0, 0, 0, 0};       // size last applied to the controller
+    RECT applied{0, 0, 0, 0};        // size last applied to the controller
     RECT applied_screen{0, 0, 0, 0}; // screen position last applied to the window
     std::string text;
     std::string pushed;
@@ -154,9 +153,7 @@ template <typename Interface> class HandlerBase : public Interface
 class EnvCreatedHandler final : public HandlerBase<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>
 {
   public:
-    explicit EnvCreatedHandler(std::function<void(HRESULT, ICoreWebView2Environment*)> fn) : fn_(std::move(fn))
-    {
-    }
+    explicit EnvCreatedHandler(std::function<void(HRESULT, ICoreWebView2Environment*)> fn) : fn_(std::move(fn)) {}
     HRESULT STDMETHODCALLTYPE Invoke(HRESULT errorCode, ICoreWebView2Environment* env) override
     {
         fn_(errorCode, env);
@@ -170,9 +167,7 @@ class EnvCreatedHandler final : public HandlerBase<ICoreWebView2CreateCoreWebVie
 class ControllerCreatedHandler final : public HandlerBase<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>
 {
   public:
-    explicit ControllerCreatedHandler(std::function<void(HRESULT, ICoreWebView2Controller*)> fn) : fn_(std::move(fn))
-    {
-    }
+    explicit ControllerCreatedHandler(std::function<void(HRESULT, ICoreWebView2Controller*)> fn) : fn_(std::move(fn)) {}
     HRESULT STDMETHODCALLTYPE Invoke(HRESULT errorCode, ICoreWebView2Controller* controller) override
     {
         fn_(errorCode, controller);
@@ -186,9 +181,7 @@ class ControllerCreatedHandler final : public HandlerBase<ICoreWebView2CreateCor
 class ScriptHandler final : public HandlerBase<ICoreWebView2ExecuteScriptCompletedHandler>
 {
   public:
-    explicit ScriptHandler(std::function<void(HRESULT, LPCWSTR)> fn) : fn_(std::move(fn))
-    {
-    }
+    explicit ScriptHandler(std::function<void(HRESULT, LPCWSTR)> fn) : fn_(std::move(fn)) {}
     HRESULT STDMETHODCALLTYPE Invoke(HRESULT errorCode, LPCWSTR result) override
     {
         fn_(errorCode, result);
@@ -205,59 +198,57 @@ void poll_editor_state(ICoreWebView2* webview)
 {
     if (!webview)
         return;
-    const wchar_t* js =
-        L"({ready:!!window.orionGetCode,code:window.orionGetCode?window.orionGetCode():null,"
-        L"cursor:window.orionGetCursor?window.orionGetCursor():null})";
-    webview->ExecuteScript(js, new ScriptHandler([](HRESULT hr, LPCWSTR result)
-    {
-        if (FAILED(hr) || !result)
-            return;
-        State& s = S();
-        try
-        {
-            const auto msg = nlohmann::json::parse(narrow(result));
-            if (!msg.value("ready", false))
-                return;
-            if (!s.ready.load())
-            {
-                s.ready.store(true);
-                LOGF("Monaco", "editor ready (poll)");
-            }
-            if (msg.contains("code") && !msg["code"].is_null())
-            {
-                const std::string code = msg.value("code", "");
-                std::lock_guard<std::mutex> lock(s.mutex);
-                if (code != s.text)
-                {
-                    s.text = code;
-                    s.text_dirty = true;
-                }
-            }
-            if (msg.contains("cursor") && !msg["cursor"].is_null())
-            {
-                const auto cursor = msg["cursor"];
-                const int line = cursor.value("line", 1);
-                const int col = cursor.value("col", 1);
-                std::lock_guard<std::mutex> lock(s.mutex);
-                if (line != s.cursor_line || col != s.cursor_col)
-                {
-                    s.cursor_line = line;
-                    s.cursor_col = col;
-                }
-            }
-        }
-        catch (...)
-        {
-        }
-    }));
+    const wchar_t* js = L"({ready:!!window.orionGetCode,code:window.orionGetCode?window.orionGetCode():null,"
+                        L"cursor:window.orionGetCursor?window.orionGetCursor():null})";
+    webview->ExecuteScript(js, new ScriptHandler(
+                                   [](HRESULT hr, LPCWSTR result)
+                                   {
+                                       if (FAILED(hr) || !result)
+                                           return;
+                                       State& s = S();
+                                       try
+                                       {
+                                           const auto msg = nlohmann::json::parse(narrow(result));
+                                           if (!msg.value("ready", false))
+                                               return;
+                                           if (!s.ready.load())
+                                           {
+                                               s.ready.store(true);
+                                               LOGF("Monaco", "editor ready (poll)");
+                                           }
+                                           if (msg.contains("code") && !msg["code"].is_null())
+                                           {
+                                               const std::string code = msg.value("code", "");
+                                               std::lock_guard<std::mutex> lock(s.mutex);
+                                               if (code != s.text)
+                                               {
+                                                   s.text = code;
+                                                   s.text_dirty = true;
+                                               }
+                                           }
+                                           if (msg.contains("cursor") && !msg["cursor"].is_null())
+                                           {
+                                               const auto cursor = msg["cursor"];
+                                               const int line = cursor.value("line", 1);
+                                               const int col = cursor.value("col", 1);
+                                               std::lock_guard<std::mutex> lock(s.mutex);
+                                               if (line != s.cursor_line || col != s.cursor_col)
+                                               {
+                                                   s.cursor_line = line;
+                                                   s.cursor_col = col;
+                                               }
+                                           }
+                                       }
+                                       catch (...)
+                                       {
+                                       }
+                                   }));
 }
 
 class MessageHandler final : public HandlerBase<ICoreWebView2WebMessageReceivedEventHandler>
 {
   public:
-    explicit MessageHandler(std::function<void(ICoreWebView2WebMessageReceivedEventArgs*)> fn) : fn_(std::move(fn))
-    {
-    }
+    explicit MessageHandler(std::function<void(ICoreWebView2WebMessageReceivedEventArgs*)> fn) : fn_(std::move(fn)) {}
     HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) override
     {
         fn_(args);
@@ -271,9 +262,7 @@ class MessageHandler final : public HandlerBase<ICoreWebView2WebMessageReceivedE
 class NavigationHandler final : public HandlerBase<ICoreWebView2NavigationCompletedEventHandler>
 {
   public:
-    explicit NavigationHandler(std::function<void(HRESULT, BOOL)> fn) : fn_(std::move(fn))
-    {
-    }
+    explicit NavigationHandler(std::function<void(HRESULT, BOOL)> fn) : fn_(std::move(fn)) {}
     HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) override
     {
         BOOL success = FALSE;
@@ -336,8 +325,8 @@ bool map_local_monaco(ICoreWebView2* webview, std::wstring& folder)
     ICoreWebView2_3* webview3 = nullptr;
     if (FAILED(webview->QueryInterface(IID_PPV_ARGS(&webview3))) || !webview3)
         return false;
-    const HRESULT hr = webview3->SetVirtualHostNameToFolderMapping(
-        L"orion.local", folder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+    const HRESULT hr = webview3->SetVirtualHostNameToFolderMapping(L"orion.local", folder.c_str(),
+                                                                   COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
     LOGF("Monaco", "virtual host mapping hr=0x%08X folder=%ls", static_cast<unsigned>(hr), folder.c_str());
     webview3->Release();
     return SUCCEEDED(hr);
@@ -397,7 +386,8 @@ void on_web_message(ICoreWebView2WebMessageReceivedEventArgs* args)
             if (s.webview)
             {
                 const std::string js =
-                    "window.orionToggleVk=" + std::to_string(module::core::graphics::c_graphics::get_toggle_key()) + ";";
+                    "window.orionToggleVk=" + std::to_string(module::core::graphics::c_graphics::get_toggle_key()) +
+                    ";";
                 const std::wstring wjs = widen(js);
                 s.webview->ExecuteScript(wjs.c_str(), new ScriptHandler([](HRESULT, LPCWSTR) {}));
             }
@@ -511,8 +501,8 @@ void apply_rect()
                 GetTickCount64() - last_mismatch_log > 1000)
             {
                 last_mismatch_log = GetTickCount64();
-                LOGF("Monaco", "rect mismatch target=%d,%d %dx%d actual=%d,%d %dx%d game=%p", target.left,
-                     target.top, w, h, after.left, after.top, after.right - after.left, after.bottom - after.top,
+                LOGF("Monaco", "rect mismatch target=%d,%d %dx%d actual=%d,%d %dx%d game=%p", target.left, target.top,
+                     w, h, after.left, after.top, after.right - after.left, after.bottom - after.top,
                      reinterpret_cast<void*>(s.game_hwnd.load()));
             }
         }
@@ -534,8 +524,7 @@ void apply_rect()
         if ((s.applied.right - s.applied.left != w || s.applied.bottom - s.applied.top != h) &&
             SUCCEEDED(s.controller->put_Bounds(want)))
             s.applied = want;
-        if (s.applied_visible != want_visible &&
-            SUCCEEDED(s.controller->put_IsVisible(want_visible ? TRUE : FALSE)))
+        if (s.applied_visible != want_visible && SUCCEEDED(s.controller->put_IsVisible(want_visible ? TRUE : FALSE)))
             s.applied_visible = want_visible;
     }
 }
@@ -608,8 +597,7 @@ LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             if (s.widget)
             {
                 if (s.hover_pending.exchange(false))
-                    PostMessageW(s.widget, WM_MOUSEMOVE, 0,
-                                 MAKELPARAM(s.hover_x.load(), s.hover_y.load()));
+                    PostMessageW(s.widget, WM_MOUSEMOVE, 0, MAKELPARAM(s.hover_x.load(), s.hover_y.load()));
                 if (s.hover_leave.exchange(false))
                     PostMessageW(s.widget, WM_MOUSELEAVE, 0, 0);
             }
@@ -685,9 +673,9 @@ void host_thread()
     // directly over the game at the editor rectangle. WS_EX_TRANSPARENT keeps
     // the game receiving mouse input, which the wndproc hook forwards here.
     // Parked offscreen until the panel reports a rectangle (apply_rect).
-    s.host = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, kHostClass,
-                             L"", WS_POPUP, kHostOffscreenX, kHostOffscreenY, 800, 600, nullptr, nullptr,
-                             wc.hInstance, nullptr);
+    s.host =
+        CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, kHostClass, L"",
+                        WS_POPUP, kHostOffscreenX, kHostOffscreenY, 800, 600, nullptr, nullptr, wc.hInstance, nullptr);
     if (!s.host)
     {
         fail("CreateWindowExW");
@@ -744,8 +732,10 @@ void host_thread()
     // (0x80080005), so Roblox uses the single-process runtime. Standalone
     // tests keep the normal model for a realistic check.
     const wchar_t* args = in_roblox
-        ? L"--single-process --disable-gpu --no-proxy-server --disable-background-networking --disable-extensions --disable-default-apps --no-first-run"
-        : L"--no-sandbox --no-proxy-server --disable-background-networking --disable-extensions --disable-default-apps --no-first-run";
+                              ? L"--single-process --disable-gpu --no-proxy-server --disable-background-networking "
+                                L"--disable-extensions --disable-default-apps --no-first-run"
+                              : L"--no-sandbox --no-proxy-server --disable-background-networking --disable-extensions "
+                                L"--disable-default-apps --no-first-run";
     options->put_AdditionalBrowserArguments(args);
     options->put_EnableTrackingPrevention(FALSE);
     options->put_AreBrowserExtensionsEnabled(FALSE);
@@ -753,64 +743,70 @@ void host_thread()
 
     const HRESULT hr = create_env(
         nullptr, user_data.c_str(), options.Get(),
-        new EnvCreatedHandler([](HRESULT code, ICoreWebView2Environment* env)
-        {
-            State& st = S();
-            LOGF("Monaco", "environment callback hr=0x%08X env=%d", static_cast<unsigned>(code), env != nullptr);
-            if (FAILED(code) || !env)
+        new EnvCreatedHandler(
+            [](HRESULT code, ICoreWebView2Environment* env)
             {
-                fail("environment creation failed");
-                return;
-            }
-            env->CreateCoreWebView2Controller(
-                st.host, new ControllerCreatedHandler([](HRESULT ccode, ICoreWebView2Controller* controller)
+                State& st = S();
+                LOGF("Monaco", "environment callback hr=0x%08X env=%d", static_cast<unsigned>(code), env != nullptr);
+                if (FAILED(code) || !env)
                 {
-                    State& st2 = S();
-                    LOGF("Monaco", "controller callback hr=0x%08X controller=%d", static_cast<unsigned>(ccode),
-                         controller != nullptr);
-                    if (FAILED(ccode) || !controller)
-                    {
-                        fail("controller creation failed");
-                        return;
-                    }
-                    // The handler receives a borrowed pointer; WebView2 drops its
-                    // own reference when Invoke returns. Without AddRef the
-                    // controller dies immediately and navigation never starts.
-                    controller->AddRef();
-                    st2.controller = controller;
-                    RECT initial{0, 0, 800, 600};
-                    controller->put_Bounds(initial);
-                    controller->put_IsVisible(TRUE);
-                    ICoreWebView2* webview = nullptr;
-                    if (FAILED(controller->get_CoreWebView2(&webview)) || !webview)
-                    {
-                        fail("CoreWebView2 missing");
-                        return;
-                    }
-                    st2.webview = webview;
-                    EventRegistrationToken token{};
-                    webview->add_WebMessageReceived(new MessageHandler(on_web_message), &token);
-                    webview->add_NavigationCompleted(
-                        new NavigationHandler([](HRESULT hr, BOOL success)
-                        { LOGF("Monaco", "navigation completed hr=0x%08X success=%d", static_cast<unsigned>(hr), success); }),
-                        &token);
-                    std::wstring monaco_dir;
-                    if (map_local_monaco(webview, monaco_dir))
-                    {
-                        LOGF("Monaco", "loading local Monaco bundle from %ls", monaco_dir.c_str());
-                        const HRESULT nav = webview->Navigate(L"https://orion.local/editor.html");
-                        LOGF("Monaco", "Navigate hr=0x%08X", static_cast<unsigned>(nav));
-                    }
-                    else
-                    {
-                        LOGF("Monaco", "local bundle missing; using embedded fallback");
-                        const HRESULT nav = webview->NavigateToString(kHtml);
-                        LOGF("Monaco", "NavigateToString hr=0x%08X", static_cast<unsigned>(nav));
-                    }
-                    find_widget();
-                    SetTimer(st2.host, kCaptureTimer, kCaptureIntervalMs, nullptr);
-                }));
-        }));
+                    fail("environment creation failed");
+                    return;
+                }
+                env->CreateCoreWebView2Controller(
+                    st.host, new ControllerCreatedHandler(
+                                 [](HRESULT ccode, ICoreWebView2Controller* controller)
+                                 {
+                                     State& st2 = S();
+                                     LOGF("Monaco", "controller callback hr=0x%08X controller=%d",
+                                          static_cast<unsigned>(ccode), controller != nullptr);
+                                     if (FAILED(ccode) || !controller)
+                                     {
+                                         fail("controller creation failed");
+                                         return;
+                                     }
+                                     // The handler receives a borrowed pointer; WebView2 drops its
+                                     // own reference when Invoke returns. Without AddRef the
+                                     // controller dies immediately and navigation never starts.
+                                     controller->AddRef();
+                                     st2.controller = controller;
+                                     RECT initial{0, 0, 800, 600};
+                                     controller->put_Bounds(initial);
+                                     controller->put_IsVisible(TRUE);
+                                     ICoreWebView2* webview = nullptr;
+                                     if (FAILED(controller->get_CoreWebView2(&webview)) || !webview)
+                                     {
+                                         fail("CoreWebView2 missing");
+                                         return;
+                                     }
+                                     st2.webview = webview;
+                                     EventRegistrationToken token{};
+                                     webview->add_WebMessageReceived(new MessageHandler(on_web_message), &token);
+                                     webview->add_NavigationCompleted(
+                                         new NavigationHandler(
+                                             [](HRESULT hr, BOOL success)
+                                             {
+                                                 LOGF("Monaco", "navigation completed hr=0x%08X success=%d",
+                                                      static_cast<unsigned>(hr), success);
+                                             }),
+                                         &token);
+                                     std::wstring monaco_dir;
+                                     if (map_local_monaco(webview, monaco_dir))
+                                     {
+                                         LOGF("Monaco", "loading local Monaco bundle from %ls", monaco_dir.c_str());
+                                         const HRESULT nav = webview->Navigate(L"https://orion.local/editor.html");
+                                         LOGF("Monaco", "Navigate hr=0x%08X", static_cast<unsigned>(nav));
+                                     }
+                                     else
+                                     {
+                                         LOGF("Monaco", "local bundle missing; using embedded fallback");
+                                         const HRESULT nav = webview->NavigateToString(kHtml);
+                                         LOGF("Monaco", "NavigateToString hr=0x%08X", static_cast<unsigned>(nav));
+                                     }
+                                     find_widget();
+                                     SetTimer(st2.host, kCaptureTimer, kCaptureIntervalMs, nullptr);
+                                 }));
+            }));
     if (FAILED(hr))
         fail("CreateCoreWebView2EnvironmentWithOptions failed");
 
@@ -975,8 +971,7 @@ void OnWindowMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     {
         if (!s.focused.load())
             return;
-        if (msg == WM_MOUSEMOVE &&
-            (x < -32 || y < -32 || x > r.right - r.left + 32 || y > r.bottom - r.top + 32))
+        if (msg == WM_MOUSEMOVE && (x < -32 || y < -32 || x > r.right - r.left + 32 || y > r.bottom - r.top + 32))
             return;
     }
     else if (!s.focused.load())
