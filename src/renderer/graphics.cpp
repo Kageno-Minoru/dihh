@@ -70,8 +70,8 @@ void draw_fps_overlay(float scale)
 
     ImDrawList* list = GetForegroundDrawList();
     list->AddRectFilled(ImVec2(pos.x - pad, pos.y - pad * 0.55f),
-                        ImVec2(pos.x + textSize.x + pad, pos.y + textSize.y + pad * 0.55f),
-                        IM_COL32(10, 12, 18, 185), 6.0f * scale);
+                        ImVec2(pos.x + textSize.x + pad, pos.y + textSize.y + pad * 0.55f), IM_COL32(10, 12, 18, 185),
+                        6.0f * scale);
     list->AddText(pos, IM_COL32(236, 244, 255, 255), label);
 }
 } // namespace
