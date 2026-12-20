@@ -9092,8 +9092,39 @@ void module::core::graphics::ui::c_ui::draw()
                 const ImVec2 ver_sz = GetFont()->CalcTextSizeA(small_sz, FLT_MAX, 0.0f, ModuleInfo::VersionLabel);
                 dl->AddText(
                     GetFont(), small_sz,
-                    ImVec2(origin.x + size.x - 16.0f * scale - ver_sz.x, sb_y + (statusbar_h - small_sz) * 0.5f),
+                    ImVec2(origin.x + size.x - 28.0f * scale - ver_sz.x, sb_y + (statusbar_h - small_sz) * 0.5f),
                     kTextMuted, ModuleInfo::VersionLabel);
+            }
+
+            // ── Resize grip (bottom-right) ──
+            {
+                const float grip = 18.0f * scale;
+                SetCursorScreenPos(ImVec2(win_max.x - grip, win_max.y - grip));
+                InvisibleButton("##win_resize_grip", ImVec2(grip, grip));
+                const bool grip_active = IsItemActive();
+                const bool grip_hovered = IsItemHovered();
+                if (grip_hovered || grip_active)
+                    SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+                const float grip_t =
+                    smooth_value("##win_resize_grip", (grip_hovered || grip_active) ? 1.0f : 0.0f, 20.0f);
+                const ImU32 grip_col = mix_color(kTextMuted, kTextPrimary, grip_t);
+                for (int i = 0; i < 3; ++i)
+                {
+                    const float off = (5.0f + static_cast<float>(i) * 4.0f) * scale;
+                    dl->AddLine(ImVec2(win_max.x - off, win_max.y - 5.0f * scale),
+                                ImVec2(win_max.x - 5.0f * scale, win_max.y - off), grip_col, 1.4f);
+                }
+                if (grip_active && IsMouseDragging(ImGuiMouseButton_Left))
+                {
+                    const ImVec2 delta = GetIO().MouseDelta;
+                    const float min_w = 720.0f * scale;
+                    const float min_h = 430.0f * scale;
+                    const float max_w = ImMax(min_w, viewport->WorkPos.x + viewport->WorkSize.x - origin.x);
+                    const float max_h = ImMax(min_h, viewport->WorkPos.y + viewport->WorkSize.y - origin.y);
+                    const ImVec2 cur = GetWindowSize();
+                    SetWindowSize(
+                        ImVec2(ImClamp(cur.x + delta.x, min_w, max_w), ImClamp(cur.y + delta.y, min_h, max_h)));
+                }
             }
 
             // Shell rim drawn last so it sits above pane and status surfaces.

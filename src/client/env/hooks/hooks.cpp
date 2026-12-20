@@ -80,6 +80,10 @@ static const std::vector<const char*> blocked_func_names = {
     "SendCommand",
     "EmitHybridEvent",
     "OpenWeChatAuthWindow",
+    "OpenWindow",
+    "OpenWindowV2",
+    "MutateWindow",
+    "CloseWindow",
     "BroadcastNotification",
     "OpenUrl",
     "DetectUrl",
@@ -189,7 +193,7 @@ static const std::vector<const char*> blocked_service_names = {
     "BrowserService",      "ScriptContext",  "ScriptProfilerService", "MicroProfilerService", "TestService",
     "StudioService",       "AccountService", "MessageBusService",     "OpenCloudService",     "HttpRbxApiService",
     "AvatarEditorService", "CaptureService", "LinkingService",        "FileManagerService", // wheres PaymentsProtocol
-    "TextChatService",
+    "TextChatService",     "WebViewService",
 };
 static const std::unordered_set<std::string_view> blocked_services(blocked_service_names.begin(),
                                                                    blocked_service_names.end());
