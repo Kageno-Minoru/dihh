@@ -12,22 +12,24 @@ ICONS = [
     ("ICON_DELETE", "trash-bin-minimalistic-bold-duotone"),
     ("ICON_CLIPBOARD", "clipboard-bold-duotone"),
     ("ICON_COPY", "copy-bold-duotone"),
-    ("ICON_PLUS", "add-bold-duotone"),
+    ("ICON_PLUS", "add-circle-bold-duotone"),
     ("ICON_STOP", "stop-bold-duotone"),
-    ("ICON_CLOSE", "close-bold-duotone"),
+    ("ICON_CLOSE", "close-circle-bold-duotone"),
     ("ICON_SEARCH", "magnifier-bold-duotone"),
     ("ICON_REFRESH", "refresh-bold-duotone"),
     ("ICON_FOLDER", "folder-bold-duotone"),
     ("ICON_SAVE", "diskette-bold-duotone"),
     ("ICON_PLUG", "plug-circle-bold-duotone"),
     ("ICON_GLOBE", "globe-bold-duotone"),
-    ("ICON_TREE", "tree-bold-duotone"),
+    ("ICON_TREE", "workflow-bold-duotone"),
     ("ICON_PULSE", "pulse-bold-duotone"),
     ("ICON_MINIMIZE", "minimize-bold-duotone"),
     ("ICON_CURSOR", "cursor-bold-duotone"),
     ("ICON_MOVE", "move-bold-duotone"),
     ("ICON_ROTATE", "rotate-clockwise-bold-duotone"),
     ("ICON_SCALE", "scale-bold-duotone"),
+    # Not a Solar icon: the Orion mark from ../UI/logo-mark.png, rasterized locally below.
+    ("ICON_ORION_MARK", None),
 ]
 
 CELL = 48
@@ -45,6 +47,9 @@ def main():
     rows = (len(ICONS) + COLS - 1) // COLS
     cells = []
     for _, name in ICONS:
+        if name is None:
+            cells.append('<div class="c"></div>')
+            continue
         body = icons[name]["body"].replace("currentColor", "#ffffff")
         cells.append(f'<div class="c"><svg viewBox="0 0 24 24">{body}</svg></div>')
     html = ("<!DOCTYPE html><html><head><style>"
@@ -68,6 +73,25 @@ def main():
     img = Image.open(shot).convert("RGBA")
     if img.size != (COLS * CELL, rows * CELL):
         raise SystemExit(f"unexpected screenshot size {img.size}")
+    # Local cell: paste the Orion mark (white on transparency in UI/logo-mark.png)
+    # into its empty grid cell, fitted with a small margin like the SVG cells.
+    for i, (_, name) in enumerate(ICONS):
+        if name is not None:
+            continue
+        mark_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "UI", "logo-mark.png")
+        mark = Image.open(mark_path).convert("RGBA")
+        # Threshold: near-transparent noise past the artwork would offset the mark in its cell.
+        bbox = mark.getchannel("A").point(lambda v: 255 if v > 32 else 0).getbbox()
+        if bbox is None:
+            raise SystemExit(f"{mark_path} has no visible pixels")
+        mark = mark.crop(bbox)
+        fit = CELL - 8
+        scale = min(fit / mark.width, fit / mark.height)
+        mark = mark.resize((max(1, round(mark.width * scale)), max(1, round(mark.height * scale))), Image.LANCZOS)
+        white = Image.new("RGBA", mark.size, (255, 255, 255, 255))
+        white.putalpha(mark.getchannel("A"))
+        cx, cy = (i % COLS) * CELL, (i // COLS) * CELL
+        img.alpha_composite(white, (cx + (CELL - mark.width) // 2, cy + (CELL - mark.height) // 2))
     # Texture memory is row-major across the whole atlas, not cell by cell.
     aw, ah = COLS * OUT_CELL, rows * OUT_CELL
     rgba = bytearray(aw * ah * 4)
@@ -85,6 +109,7 @@ def main():
     lines.append("")
     lines.append("// Solar Icons (https://solar-icons.dev), bold-duotone style, 24x24 grid.")
     lines.append("// Rasterized from the Iconify \"solar\" mirror of the same set by headless Edge.")
+    lines.append("// Last cell (ICON_ORION_MARK) is the Orion mark from UI/logo-mark.png.")
     lines.append("// Regenerate with tools/generate_solar_icons.py. Do not edit by hand.")
     lines.append("namespace module::core::graphics::ui")
     lines.append("{")

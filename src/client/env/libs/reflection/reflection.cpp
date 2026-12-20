@@ -1458,6 +1458,21 @@ int getproperties(lua_State* L)
 
     std::vector<uintptr_t> all_props = get_all_properties_for_instance(inst);
 
+    // Optional skip table: getproperties(inst, {PrivateServerId = true, ...})
+    // Some properties log warnings (or are server-only) when read on the client,
+    // so callers can exclude them before they are touched.
+    std::unordered_set<std::string> skip;
+    if (lua_istable(L, 2))
+    {
+        lua_pushnil(L);
+        while (lua_next(L, 2) != 0)
+        {
+            if (lua_isstring(L, -2))
+                skip.emplace(lua_tostring(L, -2));
+            lua_pop(L, 1);
+        }
+    }
+
     lua_newtable(L);
     int result_table = lua_gettop(L);
     std::unordered_set<std::string> added;
@@ -1471,6 +1486,9 @@ int getproperties(lua_State* L)
         if (added.find(prop_name) != added.end())
             continue;
         added.insert(prop_name);
+
+        if (!skip.empty() && skip.find(prop_name) != skip.end())
+            continue;
 
         int top = lua_gettop(L);
         lua_pushcfunction(L, protected_getfield, ("getproperties_field"));

@@ -1,4 +1,5 @@
 #include "renderer/graphics.hpp"
+#include "renderer/ui/monaco_host.hpp"
 
 #include "client/env/libs/drawing/drawing.hpp"
 #include "client/env/libs/drawing/helpers/immediate.hpp"
@@ -186,21 +187,29 @@ void* upload_drawing_image(const void* data, size_t size, int* out_w, int* out_h
     if (!data || size == 0 || size > MAXDWORD || !renderer || !renderer->d3d11_device)
         return nullptr;
 
-    const HRESULT com_result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const bool com_initialized = SUCCEEDED(com_result);
+    // The Monaco surface uploads a frame per capture tick, so COM init and
+    // factory creation must not repeat per frame. Both are thread-affine.
+    thread_local bool com_initialized = false;
+    thread_local IWICImagingFactory* factory = nullptr;
+    if (!com_initialized)
+    {
+        com_initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        if (!com_initialized)
+            return nullptr;
+    }
 
-    IWICImagingFactory* factory = nullptr;
     IWICStream* stream = nullptr;
     IWICBitmapDecoder* decoder = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
     IWICFormatConverter* converter = nullptr;
     ID3D11Texture2D* texture = nullptr;
     ID3D11ShaderResourceView* view = nullptr;
-    std::vector<BYTE> pixels;
+    thread_local std::vector<BYTE> pixels;
 
     do
     {
-        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
+        if (!factory && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                                 IID_PPV_ARGS(&factory))))
             break;
         if (FAILED(factory->CreateStream(&stream)))
             break;
@@ -263,10 +272,7 @@ void* upload_drawing_image(const void* data, size_t size, int* out_w, int* out_h
         decoder->Release();
     if (stream)
         stream->Release();
-    if (factory)
-        factory->Release();
-    if (com_initialized)
-        CoUninitialize();
+    // factory and the COM apartment are thread_local for this thread's life.
 
     return view;
 }
@@ -627,6 +633,58 @@ bool module::core::graphics::c_graphics::initialize_imgui()
             ID3D11ShaderResourceView* view = nullptr;
             if (SUCCEEDED(d3d11_device->CreateShaderResourceView(texture, nullptr, &view)))
                 ui::c_ui::icon_atlas = view;
+            texture->Release();
+        }
+    }
+
+    // Same again for the Roblox class-icon atlas the Explorer rows draw from.
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = (UINT)ui::roblox_icon_atlas_width;
+        desc.Height = (UINT)ui::roblox_icon_atlas_height;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA data{};
+        data.pSysMem = ui::roblox_icon_rgba;
+        data.SysMemPitch = (UINT)ui::roblox_icon_atlas_width * 4;
+
+        ID3D11Texture2D* texture = nullptr;
+        if (SUCCEEDED(d3d11_device->CreateTexture2D(&desc, &data, &texture)))
+        {
+            ID3D11ShaderResourceView* view = nullptr;
+            if (SUCCEEDED(d3d11_device->CreateShaderResourceView(texture, nullptr, &view)))
+                ui::c_ui::explorer_icon_atlas = view;
+            texture->Release();
+        }
+    }
+
+    // And the hi-res Orion mark (drawn larger than any atlas cell allows).
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = (UINT)ui::orion_mark_width;
+        desc.Height = (UINT)ui::orion_mark_height;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA data{};
+        data.pSysMem = ui::orion_mark_rgba;
+        data.SysMemPitch = (UINT)ui::orion_mark_width * 4;
+
+        ID3D11Texture2D* texture = nullptr;
+        if (SUCCEEDED(d3d11_device->CreateTexture2D(&desc, &data, &texture)))
+        {
+            ID3D11ShaderResourceView* view = nullptr;
+            if (SUCCEEDED(d3d11_device->CreateShaderResourceView(texture, nullptr, &view)))
+                ui::c_ui::orion_mark_atlas = view;
             texture->Release();
         }
     }
@@ -1102,10 +1160,41 @@ void release_held_game_inputs(HWND hwnd, WNDPROC org_proc)
     // Flush Roblox's internal UserInputService / RawInput held-key state immediately.
     CallWindowProc(org_proc, hwnd, WM_KILLFOCUS, 0, 0);
 }
+
+void toggle_ui_now(HWND hwnd, WNDPROC org_proc)
+{
+    if (!FeatureGates::InternalUI())
+        return;
+    module::core::graphics::c_graphics::show_ui = !module::core::graphics::c_graphics::show_ui;
+    if (module::core::graphics::c_graphics::show_ui || module::core::graphics::ui::c_ui::has_persistent_overlay())
+        release_held_game_inputs(hwnd, org_proc);
+    if (!module::core::graphics::c_graphics::show_ui && org_proc)
+        CallWindowProc(org_proc, hwnd, WM_SETFOCUS, 0, 0);
+}
 } // namespace
+
+void module::core::graphics::c_graphics::toggle_ui_from_webview()
+{
+    const bool was_open = show_ui;
+    HWND game = graphics->window_handle;
+    toggle_ui_now(game, graphics->org_window_proc);
+    if (was_open && !show_ui && game)
+        SetForegroundWindow(game);
+}
 
 LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
+    if (msg == WM_MOUSEACTIVATE && show_ui)
+    {
+        POINT cursor{};
+        if (GetCursorPos(&cursor) &&
+            module::core::graphics::ui::monaco::ContainsScreenPoint(cursor))
+            return MA_NOACTIVATE;
+    }
+
+    if (msg == WM_MOVE || msg == WM_WINDOWPOSCHANGED || msg == WM_SIZE || msg == WM_DPICHANGED)
+        module::core::graphics::ui::monaco::NotifyGameWindowChanged(hwnd);
+
     if (msg == WM_KEYDOWN)
     {
         if (capturing_toggle_key.load(std::memory_order_acquire))
@@ -1127,11 +1216,7 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
                                (toggle_vk == VK_INSERT && (wparam == VK_END || wparam == VK_F2)) || (wparam == VK_END);
         if (is_toggle && FeatureGates::InternalUI())
         {
-            show_ui = !show_ui;
-            if (show_ui || module::core::graphics::ui::c_ui::has_persistent_overlay())
-                release_held_game_inputs(hwnd, graphics->org_window_proc);
-            if (!show_ui && graphics->org_window_proc)
-                CallWindowProc(graphics->org_window_proc, hwnd, WM_SETFOCUS, 0, 0);
+            toggle_ui_now(hwnd, graphics->org_window_proc);
             return true;
         }
     }
@@ -1148,6 +1233,10 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
 
         if (show_ui)
         {
+            // The Monaco editor view is a WebView2 surface fed by raw window
+            // messages; it decides which ones it wants.
+            module::core::graphics::ui::monaco::OnWindowMessage(hwnd, msg, wparam, lparam);
+
             switch (msg)
             {
             case WM_KEYDOWN:

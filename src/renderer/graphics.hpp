@@ -36,6 +36,10 @@ struct c_graphics
     static UINT get_toggle_key();
     static void set_toggle_key(UINT vk);
     static std::string get_toggle_key_name(UINT vk);
+    // Toggles the internal UI panel when the WebView host owns keyboard focus
+    // (the game wndproc hook does not see keys then). Returns foreground to the
+    // game when closing.
+    static void toggle_ui_from_webview();
 
     using present_t = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
     using resize_buffer_t = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);

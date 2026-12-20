@@ -204,12 +204,55 @@ std::shared_mutex g_blockListMutex;
 std::set<std::string, std::less<>> g_disabled_funcs;
 std::set<std::string, std::less<>> g_disabled_services;
 
-// Entries added for recent abuse vectors stay visible in Settings > Blocklist
-// but start disabled, so scripts which need them keep working until blocked.
+// Only entries that can hurt the user start blocked: sandbox escapes, purchases,
+// credential and token access, local file reads/writes, screen capture, browser
+// and webview windows, silent account changes, abuse reports and authenticated
+// Roblox API calls. Everything else stays visible in Settings > Blocklist but
+// starts unblocked.
 const char* const kDefaultDisabledFuncNames[] = {
-    "ListFilesInFolderAsync", "OpenFileInWebBrowser", "OpenFolder",
-    "RevealFileInFolder",     "SendInternalAsync",    "SendAsync",
+    // folder and shell helpers
+    "OpenScreenshotsFolder",
+    "OpenVideosFolder",
+    "ListFilesInFolderAsync",
+    "OpenFileInWebBrowser",
+    "OpenFolder",
+    "RevealFileInFolder",
+    // chat and join prompts
+    "SendInternalAsync",
+    "SendAsync",
     "PromptJoinAsync",
+    // read-only URL and capture queries
+    "DetectUrl",
+    "GetLastLuaUrl",
+    "GetAndClearLastPendingUrl",
+    "IsUrlRegistered",
+    "SupportsSwitchToSettingsApp",
+    "SwitchToSettingsApp",
+    "GetCaptureUploadDataAsync",
+    "GetCaptureSizeAsync",
+    "GetCaptureStorageSizeAsync",
+    "RetrieveCaptures",
+    // prompts the user still has to confirm
+    "PromptAgeCheck",
+    "PromptCreateOutfit",
+    "PromptDeleteOutfit",
+    "PromptRenameOutfit",
+    "PromptSaveAvatar",
+    "PromptSetFavorite",
+    "PromptUpdateOutfit",
+    "PromptAllowInventoryReadAccess",
+    // avatar service failure signals
+    "SignalCreateOutfitFailed",
+    "SignalCreateOutfitPermissionDenied",
+    "SignalDeleteOutfitFailed",
+    "SignalDeleteOutfitPermissionDenied",
+    "SignalRenameOutfitFailed",
+    "SignalRenameOutfitPermissionDenied",
+    "SignalSaveAvatarPermissionDenied",
+    "SignalSetFavoriteFailed",
+    "SignalSetFavoritePermissionDenied",
+    "SignalUpdateOutfitFailed",
+    "SignalUpdateOutfitPermissionDenied",
 };
 const char* const kDefaultDisabledServiceNames[] = {
     "FileManagerService",
@@ -223,6 +266,8 @@ const char* const kDefaultDisabledServiceNames[] = {
     "AvatarEditorService",
     "LinkingService",
     "BrowserService",
+    "FileManagerService", "TextChatService", "CaptureService", "StudioService", "MicroProfilerService",
+    "TestService",
 };
 
 std::filesystem::path BlockListConfigPath()
@@ -295,8 +340,10 @@ void LoadBlockListConfig()
         }
     }
 
-    // Old or missing configs don't know about the default-off entries.
-    if (schema_version < 2)
+    // Configs older than schema 4 predate the "only dangerous entries start
+    // blocked" policy; seed the unblocked defaults so nothing harmless is
+    // blocked on an existing install.
+    if (schema_version < 4)
     {
         for (const char* name : kDefaultDisabledFuncNames)
             g_disabled_funcs.insert(name);

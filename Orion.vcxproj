@@ -44,7 +44,7 @@
     <Import Project="third_party\third_party.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros">
-    <OrionVersion Condition="'$(OrionVersion)' == ''">1.5.1</OrionVersion>
+    <OrionVersion Condition="'$(OrionVersion)' == ''">1.5.2</OrionVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Platform)'=='x64'">
     <TargetName>Module</TargetName>
@@ -66,7 +66,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ExceptionHandling>Async</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\webview2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <BufferSecurityCheck>false</BufferSecurityCheck>
     </ClCompile>
@@ -87,7 +87,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ExceptionHandling>Async</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\webview2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
@@ -145,6 +145,7 @@
     <ClCompile Include="src\entry.cpp" />
     <ClCompile Include="src\renderer\graphics.cpp" />
     <ClCompile Include="src\renderer\ui\ui.cpp" />
+    <ClCompile Include="src\renderer\ui\monaco_host.cpp" />
     <ClCompile Include="third_party\cpr\src\*.cpp" />
     <ClCompile Include="third_party\imgui\addons\TextEditor.cpp" />
     <ClCompile Include="third_party\imgui\backends\imgui_impl_dx11.cpp" />
@@ -217,6 +218,7 @@
     <ClInclude Include="src\renderer\graphics.hpp" />
     <ClInclude Include="src\renderer\render_chain.hpp" />
     <ClInclude Include="src\renderer\ui\solar_icons.hpp" />
+    <ClInclude Include="src\renderer\ui\monaco_host.hpp" />
     <ClInclude Include="src\renderer\ui\ui.hpp" />
     <ClInclude Include="src\utils\utils.hpp" />
     <ClInclude Include="third_party\cpp-httplib\httplib.h" />

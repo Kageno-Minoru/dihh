@@ -1,6 +1,8 @@
 ﻿#pragma once
 
 #include "core/globals.hpp"
+#include "renderer/ui/orion_mark.hpp"
+#include "renderer/ui/roblox_icons.hpp"
 #include "renderer/ui/solar_icons.hpp"
 
 #include <imgui/addons/TextEditor.h>
@@ -354,6 +356,10 @@ class c_ui
     // D3D11 shader resource view of the Solar icon atlas, filled in by the
     // renderer once the device exists.
     static inline void* icon_atlas = nullptr;
+    // D3D11 shader resource view of the Roblox class-icon atlas (Explorer rows).
+    static inline void* explorer_icon_atlas = nullptr;
+    // D3D11 shader resource view of the hi-res Orion mark (About header).
+    static inline void* orion_mark_atlas = nullptr;
 };
 
 inline std::unique_ptr<c_ui> ui = std::make_unique<c_ui>();

@@ -434,6 +434,9 @@
     <ClInclude Include="src\renderer\ui\solar_icons.hpp">
       <Filter>src\renderer\ui</Filter>
     </ClInclude>
+    <ClInclude Include="src\renderer\ui\monaco_host.hpp">
+      <Filter>src\renderer\ui</Filter>
+    </ClInclude>
     <ClInclude Include="src\renderer\ui\ui.hpp">
       <Filter>src\renderer\ui</Filter>
     </ClInclude>
