@@ -702,10 +702,9 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
             // Drawing API objects and DrawingImmediate overlay, which must stay
             // visible when the UI panel is hidden.
             const char* owner = list->_OwnerName ? list->_OwnerName : "";
-            if (std::strncmp(owner, "##Background", 12) == 0 ||
-                std::strncmp(owner, "##Popup_", 8) == 0 || std::strncmp(owner, "##Tooltip_", 10) == 0 ||
-                std::strncmp(owner, "##Menu_", 7) == 0 || std::strncmp(owner, "##Foreground", 12) == 0 ||
-                std::strstr(owner, "###orion_script_") != nullptr ||
+            if (std::strncmp(owner, "##Background", 12) == 0 || std::strncmp(owner, "##Popup_", 8) == 0 ||
+                std::strncmp(owner, "##Tooltip_", 10) == 0 || std::strncmp(owner, "##Menu_", 7) == 0 ||
+                std::strncmp(owner, "##Foreground", 12) == 0 || std::strstr(owner, "###orion_script_") != nullptr ||
                 std::strstr(owner, "###orion_property_") != nullptr)
                 continue;
             for (int v = 0; v < list->VtxBuffer.Size; ++v)
