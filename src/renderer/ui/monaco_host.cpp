@@ -474,7 +474,8 @@ bool extract_embedded_monaco(std::wstring& folder)
             const DWORD tn = GetTempPathW(MAX_PATH, tempDir);
             if (tn > 0 && tn < MAX_PATH)
             {
-                tempCopy = std::wstring(tempDir) + L"orion_monaco_res_" + std::to_wstring(GetCurrentProcessId()) + L".dll";
+                tempCopy =
+                    std::wstring(tempDir) + L"orion_monaco_res_" + std::to_wstring(GetCurrentProcessId()) + L".dll";
                 if (CopyFileW(dllPath.c_str(), tempCopy.c_str(), FALSE))
                 {
                     dataMod = LoadLibraryExW(tempCopy.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
