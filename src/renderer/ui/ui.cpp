@@ -8640,7 +8640,7 @@ void module::core::graphics::ui::c_ui::draw()
                                             ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoSmallPreview |
                                                 ImGuiColorEditFlags_PickerHueBar | ImGuiColorEditFlags_DisplayRGB |
                                                 ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_InputRGB);
-                                        const bool edited = IsItemEdited();
+                                        const bool committed = IsItemDeactivatedAfterEdit();
                                         Spacing();
                                         const bool apply_clicked = Button("Apply", ImVec2(80.0f * scale, 0.0f));
                                         SameLine();
@@ -8649,7 +8649,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         {
                                             CloseCurrentPopup();
                                         }
-                                        else if (apply_clicked || edited)
+                                        else if (apply_clicked || committed)
                                         {
                                             char expr[96];
                                             snprintf(expr, sizeof(expr), "Color3.fromRGB(%d, %d, %d)",
