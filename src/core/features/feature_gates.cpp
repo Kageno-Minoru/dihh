@@ -71,6 +71,12 @@ PolledMarker& AutoExecMarker()
     return marker;
 }
 
+PolledMarker& McpMarker()
+{
+    static PolledMarker marker;
+    return marker;
+}
+
 bool PollMarker(PolledMarker& marker, const wchar_t* name)
 {
     const ULONGLONG now = GetTickCount64();
@@ -140,6 +146,11 @@ bool AutoExecEnabled()
     return !PollMarker(AutoExecMarker(), L"autoexec.off");
 }
 
+bool McpEnabled()
+{
+    return PollMarker(McpMarker(), L"mcp.on");
+}
+
 void SetOthEnabled(bool enabled)
 {
     SetMarkerPresent(L"oth.off", !enabled);
@@ -172,5 +183,11 @@ void SetAutoExecEnabled(bool enabled)
 {
     SetMarkerPresent(L"autoexec.off", !enabled);
     UpdatePolledMarker(AutoExecMarker(), !enabled);
+}
+
+void SetMcpEnabled(bool enabled)
+{
+    SetMarkerPresent(L"mcp.on", enabled);
+    UpdatePolledMarker(McpMarker(), enabled);
 }
 } // namespace FeatureGates
