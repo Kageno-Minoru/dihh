@@ -3185,8 +3185,7 @@ bool chip_btn(const char* id, const char* label, float scale, bool primary = fal
     }
     else
     {
-        const ImU32 bg =
-            enabled ? mix_color(kCardBg, kBgHover, t) : IM_COL32(20, 22, 27, 255);
+        const ImU32 bg = enabled ? mix_color(kCardBg, kBgHover, t) : IM_COL32(20, 22, 27, 255);
         dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), bg, round);
         dl->AddRect(p, ImVec2(p.x + w, p.y + h), mix_color(kBorder, kBorderStrong, t), round);
     }
@@ -3207,8 +3206,7 @@ bool tile_icon_btn(const char* id, vec_icon icon, float size, float scale, const
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
     const bool hovered = ImGui::IsItemHovered();
     const float t = smooth_value(id, hovered ? 1.0f : 0.0f, 20.0f);
-    dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), mix_color(kInputBg, kBgHover, t),
-                      8.0f * scale);
+    dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), mix_color(kInputBg, kBgHover, t), 8.0f * scale);
     dl->AddRect(p, ImVec2(p.x + size, p.y + size), mix_color(kBorder, kBorderStrong, t), 8.0f * scale);
     draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), 14.0f * scale,
                   mix_color(kTextSecondary, kTextPrimary, t));
@@ -5779,8 +5777,8 @@ void module::core::graphics::ui::c_ui::draw()
                     const float pill_w = ver_ts.x + 16.0f * scale;
                     const float pill_x = brand_x + brand_ts.x + 10.0f * scale;
                     const float pill_y = origin.y + (topbar_h - pill_h) * 0.5f;
-                    dl->AddRectFilled(ImVec2(pill_x, pill_y), ImVec2(pill_x + pill_w, pill_y + pill_h),
-                                      kBgSurface, pill_h * 0.5f);
+                    dl->AddRectFilled(ImVec2(pill_x, pill_y), ImVec2(pill_x + pill_w, pill_y + pill_h), kBgSurface,
+                                      pill_h * 0.5f);
                     dl->AddRect(ImVec2(pill_x, pill_y), ImVec2(pill_x + pill_w, pill_y + pill_h), kBorder,
                                 pill_h * 0.5f);
                     dl->AddText(GetFont(), pill_sz, ImVec2(pill_x + 8.0f * scale, pill_y + (pill_h - ver_ts.y) * 0.5f),
@@ -5855,8 +5853,8 @@ void module::core::graphics::ui::c_ui::draw()
                     nav_pill_w += (target_w - nav_pill_w) * k;
                 }
                 const float nav_pill_x = nav_x + nav_pill_off;
-                dl->AddRectFilled(ImVec2(nav_pill_x, nav_y), ImVec2(nav_pill_x + nav_pill_w, nav_y + nav_h),
-                                  kBgActive, 10.0f * scale);
+                dl->AddRectFilled(ImVec2(nav_pill_x, nav_y), ImVec2(nav_pill_x + nav_pill_w, nav_y + nav_h), kBgActive,
+                                  10.0f * scale);
                 dl->AddRect(ImVec2(nav_pill_x, nav_y), ImVec2(nav_pill_x + nav_pill_w, nav_y + nav_h), kBorderStrong,
                             10.0f * scale);
 
