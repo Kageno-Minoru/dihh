@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "core/globals.hpp"
-#include "renderer/ui/icons_atlas.hpp"
+#include "renderer/ui/solar_icons.hpp"
 
 #include <imgui/addons/TextEditor.h>
 #include <imgui/imgui.h>
@@ -350,10 +350,6 @@ class c_ui
     static void initialize();
     static void draw();
     static void draw_lua_ui();
-
-    // D3D11 shader resource view of the Hugeicons atlas, filled in by the
-    // renderer once the device exists.
-    static inline void* icon_atlas = nullptr;
 };
 
 inline std::unique_ptr<c_ui> ui = std::make_unique<c_ui>();

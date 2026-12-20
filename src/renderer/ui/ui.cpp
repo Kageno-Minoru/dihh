@@ -2171,34 +2171,38 @@ void module::core::graphics::ui::c_ui::draw_lua_ui()
 
 namespace
 {
-// Monochrome black & grey palette. Surfaces step from near-black to soft
-// charcoal and the only accent is a light grey that carries primary actions.
-constexpr ImU32 kBgBlack = IM_COL32(9, 9, 10, 255);
-constexpr ImU32 kBgSurface = IM_COL32(15, 15, 17, 255);
-constexpr ImU32 kBgActive = IM_COL32(28, 28, 32, 255);
-constexpr ImU32 kBgHover = IM_COL32(24, 24, 27, 255);
-constexpr ImU32 kBgPrimary = IM_COL32(230, 231, 235, 255);
-constexpr ImU32 kBgPrimaryHover = IM_COL32(246, 247, 248, 255);
-constexpr ImU32 kBorder = IM_COL32(33, 33, 37, 255);
-constexpr ImU32 kBorderStrong = IM_COL32(56, 56, 62, 255);
-constexpr ImU32 kTextPrimary = IM_COL32(240, 241, 244, 255);
-constexpr ImU32 kTextSecondary = IM_COL32(158, 162, 172, 255);
-constexpr ImU32 kTextMuted = IM_COL32(98, 102, 112, 255);
-constexpr ImU32 kBlue = IM_COL32(224, 226, 232, 255);
-constexpr ImU32 kGreen = IM_COL32(86, 196, 124, 255);
-constexpr ImU32 kRed = IM_COL32(236, 112, 104, 255);
+// Dark palette: near-black window, charcoal cards, hairline borders and a
+// single blue accent that carries primary actions.
+constexpr ImU32 kBgBlack = IM_COL32(10, 11, 13, 255);
+constexpr ImU32 kBgSurface = IM_COL32(18, 19, 23, 255);
+constexpr ImU32 kBgActive = IM_COL32(34, 36, 43, 255);
+constexpr ImU32 kBgHover = IM_COL32(27, 29, 35, 255);
+constexpr ImU32 kBgPrimary = IM_COL32(59, 130, 246, 255);
+constexpr ImU32 kBgPrimaryHover = IM_COL32(80, 144, 250, 255);
+constexpr ImU32 kBorder = IM_COL32(35, 37, 44, 255);
+constexpr ImU32 kBorderStrong = IM_COL32(56, 60, 72, 255);
+constexpr ImU32 kTextPrimary = IM_COL32(243, 244, 247, 255);
+constexpr ImU32 kTextSecondary = IM_COL32(160, 164, 176, 255);
+constexpr ImU32 kTextMuted = IM_COL32(104, 108, 121, 255);
+constexpr ImU32 kBlue = IM_COL32(96, 165, 250, 255);
+constexpr ImU32 kGreen = IM_COL32(74, 200, 128, 255);
+constexpr ImU32 kRed = IM_COL32(240, 113, 108, 255);
+constexpr ImU32 kAccent = IM_COL32(59, 130, 246, 255);
+constexpr ImU32 kAccentHover = IM_COL32(80, 144, 250, 255);
+constexpr ImU32 kAccentPressed = IM_COL32(47, 111, 214, 255);
+constexpr ImU32 kAccentSoft = IM_COL32(59, 130, 246, 40);
 
 // Shell / card surfaces.
-constexpr ImU32 kShellTop = IM_COL32(22, 22, 25, 255);
-constexpr ImU32 kShellBottom = IM_COL32(12, 12, 14, 255);
-constexpr ImU32 kPaneBg = IM_COL32(15, 15, 17, 255);
-constexpr ImU32 kSidebarBg = IM_COL32(12, 12, 14, 255);
-constexpr ImU32 kCardBg = IM_COL32(19, 19, 22, 255);
-constexpr ImU32 kEditorBg = IM_COL32(9, 9, 10, 255);
-constexpr ImU32 kInputBg = IM_COL32(18, 18, 21, 255);
-constexpr ImU32 kToggleOff = IM_COL32(48, 49, 55, 255);
-constexpr ImU32 kToggleKnobOff = IM_COL32(150, 154, 164, 255);
-constexpr ImU32 kToggleKnobOn = IM_COL32(16, 16, 18, 255);
+constexpr ImU32 kShellTop = IM_COL32(16, 17, 21, 255);
+constexpr ImU32 kShellBottom = IM_COL32(12, 13, 16, 255);
+constexpr ImU32 kPaneBg = IM_COL32(15, 16, 20, 255);
+constexpr ImU32 kSidebarBg = IM_COL32(13, 14, 18, 255);
+constexpr ImU32 kCardBg = IM_COL32(21, 23, 28, 255);
+constexpr ImU32 kEditorBg = IM_COL32(12, 13, 16, 255);
+constexpr ImU32 kInputBg = IM_COL32(20, 22, 27, 255);
+constexpr ImU32 kToggleOff = IM_COL32(44, 47, 56, 255);
+constexpr ImU32 kToggleKnobOff = IM_COL32(150, 155, 168, 255);
+constexpr ImU32 kToggleKnobOn = IM_COL32(255, 255, 255, 255);
 
 inline ImU32 mix_color(ImU32 a, ImU32 b, float t)
 {
@@ -2369,24 +2373,36 @@ void draw_lua_logo(ImDrawList* dl, ImVec2 center, float radius, ImU32 color)
     dl->AddCircleFilled(ImVec2(center.x + radius * 0.76f, center.y - radius * 0.74f), radius * 0.21f, color, 12);
 }
 
+void draw_solar_icon(ImDrawList* dl, int icon, ImVec2 center, float size, ImU32 col)
+{
+    using namespace module::core::graphics::ui;
+    if (icon < 0 || icon >= ICON_COUNT)
+        return;
+    const solar_icon_range_t range = solar_icon_ranges[icon];
+    const float unit = size / 24.0f;
+    const float ox = center.x - 12.0f * unit;
+    const float oy = center.y - 12.0f * unit;
+    const float thickness = ImMax(1.1f, size * 0.072f);
+    static thread_local std::vector<ImVec2> pts;
+    for (unsigned short i = 0; i < range.count; ++i)
+    {
+        const solar_subpath_t& sp = solar_subpaths[range.first + i];
+        pts.resize(sp.count);
+        for (unsigned short j = 0; j < sp.count; ++j)
+        {
+            const unsigned int pi = static_cast<unsigned int>(sp.first + j) * 2u;
+            pts[j] = ImVec2(ox + solar_points[pi] * unit, oy + solar_points[pi + 1] * unit);
+        }
+        if (sp.filled)
+            dl->AddConvexPolyFilled(pts.data(), static_cast<int>(sp.count), col);
+        else
+            dl->AddPolyline(pts.data(), static_cast<int>(sp.count), col, sp.closed ? ImDrawFlags_Closed : 0, thickness);
+    }
+}
+
 void draw_atlas_icon(int icon, ImVec2 center, float size, ImU32 tint)
 {
-    void* atlas = module::core::graphics::ui::c_ui::icon_atlas;
-    if (!atlas)
-        return;
-
-    const float atlas_w = static_cast<float>(module::core::graphics::ui::icon_atlas_width);
-    const float u0 = (icon * module::core::graphics::ui::icon_atlas_cell) / atlas_w;
-    const float u1 = ((icon + 1) * module::core::graphics::ui::icon_atlas_cell) / atlas_w;
-    const float h = size * 0.5f;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImTextureID tex = reinterpret_cast<ImTextureID>(atlas);
-    dl->AddImage(tex, ImVec2(center.x - h, center.y - h), ImVec2(center.x + h, center.y + h), ImVec2(u0, 0.0f),
-                 ImVec2(u1, 1.0f), tint);
-    dl->AddImage(tex, ImVec2(center.x - h + 0.65f, center.y - h), ImVec2(center.x + h + 0.65f, center.y + h),
-                 ImVec2(u0, 0.0f), ImVec2(u1, 1.0f), tint);
-    dl->AddImage(tex, ImVec2(center.x - h, center.y - h + 0.65f), ImVec2(center.x + h, center.y + h + 0.65f),
-                 ImVec2(u0, 0.0f), ImVec2(u1, 1.0f), tint);
+    draw_solar_icon(ImGui::GetWindowDrawList(), icon, center, size, tint);
 }
 
 bool atlas_square_btn(const char* id, int icon, float size, bool active, const char* tooltip)
@@ -2397,12 +2413,12 @@ bool atlas_square_btn(const char* id, int icon, float size, bool active, const c
     const bool hovered = ImGui::IsItemHovered();
 
     if (active)
-        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgActive, 4.0f);
+        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgActive, 8.0f);
     else if (hovered)
-        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgHover, 4.0f);
+        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgHover, 8.0f);
 
     if (active)
-        dl->AddRect(p, ImVec2(p.x + size, p.y + size), kBorderStrong, 4.0f);
+        dl->AddRect(p, ImVec2(p.x + size, p.y + size), kBorderStrong, 8.0f);
 
     const ImU32 tint = (active || hovered) ? IM_COL32(250, 252, 255, 255) : IM_COL32(185, 192, 204, 255);
     draw_atlas_icon(icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.72f, tint);
@@ -2434,138 +2450,60 @@ enum class vec_icon
 
 void draw_vec_icon(ImDrawList* dl, vec_icon icon, ImVec2 c, float s, ImU32 col)
 {
-    const float h = s * 0.5f;
+    using namespace module::core::graphics::ui;
+    int id = ICON_CLOSE;
     switch (icon)
     {
     case vec_icon::terminal:
-        dl->AddRect(ImVec2(c.x - h, c.y - h * 0.85f), ImVec2(c.x + h, c.y + h * 0.85f), col, 2.0f, 0, 1.3f);
-        dl->AddLine(ImVec2(c.x - h * 0.55f, c.y - h * 0.25f), ImVec2(c.x - h * 0.15f, c.y + h * 0.05f), col, 1.4f);
-        dl->AddLine(ImVec2(c.x - h * 0.15f, c.y + h * 0.05f), ImVec2(c.x - h * 0.55f, c.y + h * 0.35f), col, 1.4f);
-        dl->AddLine(ImVec2(c.x + h * 0.05f, c.y + h * 0.35f), ImVec2(c.x + h * 0.55f, c.y + h * 0.35f), col, 1.4f);
+        id = ICON_TERMINAL;
         break;
     case vec_icon::pulse:
-    {
-        ImVec2 pts[6] = {
-            ImVec2(c.x - h, c.y),
-            ImVec2(c.x - h * 0.45f, c.y),
-            ImVec2(c.x - h * 0.18f, c.y - h * 0.65f),
-            ImVec2(c.x + h * 0.18f, c.y + h * 0.65f),
-            ImVec2(c.x + h * 0.45f, c.y),
-            ImVec2(c.x + h, c.y),
-        };
-        dl->AddPolyline(pts, 6, col, 0, 1.4f);
+        id = ICON_PULSE;
         break;
-    }
     case vec_icon::settings:
-        dl->AddCircle(c, h * 0.38f, col, 14, 1.4f);
-        for (int i = 0; i < 8; ++i)
-        {
-            const float a = static_cast<float>(i) * 0.78539816f;
-            dl->AddLine(ImVec2(c.x + std::cos(a) * h * 0.62f, c.y + std::sin(a) * h * 0.62f),
-                        ImVec2(c.x + std::cos(a) * h * 0.92f, c.y + std::sin(a) * h * 0.92f), col, 1.4f);
-        }
+        id = ICON_SETTINGS;
         break;
     case vec_icon::minimize:
-        dl->AddLine(ImVec2(c.x - h * 0.72f, c.y), ImVec2(c.x + h * 0.72f, c.y), col, 1.9f);
+        id = ICON_MINIMIZE;
         break;
     case vec_icon::close:
-        dl->AddLine(ImVec2(c.x - h * 0.55f, c.y - h * 0.55f), ImVec2(c.x + h * 0.55f, c.y + h * 0.55f), col, 1.8f);
-        dl->AddLine(ImVec2(c.x + h * 0.55f, c.y - h * 0.55f), ImVec2(c.x - h * 0.55f, c.y + h * 0.55f), col, 1.8f);
+        id = ICON_CLOSE;
         break;
     case vec_icon::play:
-        dl->AddTriangleFilled(ImVec2(c.x - h * 0.45f, c.y - h * 0.68f), ImVec2(c.x + h * 0.72f, c.y),
-                              ImVec2(c.x - h * 0.45f, c.y + h * 0.68f), col);
+        id = ICON_PLAY;
         break;
     case vec_icon::trash:
-        dl->AddLine(ImVec2(c.x - h * 0.75f, c.y - h * 0.45f), ImVec2(c.x + h * 0.75f, c.y - h * 0.45f), col, 1.85f);
-        dl->AddRect(ImVec2(c.x - h * 0.28f, c.y - h * 0.80f), ImVec2(c.x + h * 0.28f, c.y - h * 0.45f), col, 1.0f, 0,
-                    1.75f);
-        dl->AddRect(ImVec2(c.x - h * 0.55f, c.y - h * 0.45f), ImVec2(c.x + h * 0.55f, c.y + h * 0.75f), col, 1.5f, 0,
-                    1.75f);
+        id = ICON_DELETE;
         break;
     case vec_icon::clipboard:
-        dl->AddRect(ImVec2(c.x - h * 0.35f, c.y - h * 0.85f), ImVec2(c.x + h * 0.35f, c.y - h * 0.48f), col, 1.0f, 0,
-                    1.75f);
-        dl->AddRect(ImVec2(c.x - h * 0.62f, c.y - h * 0.62f), ImVec2(c.x + h * 0.62f, c.y + h * 0.80f), col, 1.8f, 0,
-                    1.75f);
+        id = ICON_CLIPBOARD;
         break;
     case vec_icon::folder:
-    {
-        ImVec2 pts[6] = {
-            ImVec2(c.x - h * 0.80f, c.y - h * 0.55f),
-            ImVec2(c.x - h * 0.20f, c.y - h * 0.55f),
-            ImVec2(c.x, c.y - h * 0.30f),
-            ImVec2(c.x + h * 0.80f, c.y - h * 0.30f),
-            ImVec2(c.x + h * 0.80f, c.y + h * 0.62f),
-            ImVec2(c.x - h * 0.80f, c.y + h * 0.62f),
-        };
-        dl->AddPolyline(pts, 6, col, ImDrawFlags_Closed, 1.8f);
+        id = ICON_FOLDER;
         break;
-    }
     case vec_icon::save:
-        dl->AddRect(ImVec2(c.x - h * 0.72f, c.y - h * 0.72f), ImVec2(c.x + h * 0.72f, c.y + h * 0.72f), col, 1.5f, 0,
-                    1.8f);
-        dl->AddRect(ImVec2(c.x - h * 0.36f, c.y - h * 0.72f), ImVec2(c.x + h * 0.30f, c.y - h * 0.20f), col, 0.0f, 0,
-                    1.6f);
-        dl->AddRect(ImVec2(c.x - h * 0.42f, c.y + h * 0.14f), ImVec2(c.x + h * 0.42f, c.y + h * 0.72f), col, 0.0f, 0,
-                    1.6f);
+        id = ICON_SAVE;
         break;
     case vec_icon::plug:
-        dl->AddCircleFilled(c, h * 0.45f, col, 16);
-        dl->AddCircle(c, h * 0.78f, IM_COL32(63, 185, 80, 90), 16, 1.5f);
+        id = ICON_PLUG;
         break;
     case vec_icon::search:
-        dl->AddCircle(ImVec2(c.x - h * 0.18f, c.y - h * 0.18f), h * 0.52f, col, 16, 1.8f);
-        dl->AddLine(ImVec2(c.x + h * 0.22f, c.y + h * 0.22f), ImVec2(c.x + h * 0.75f, c.y + h * 0.75f), col, 1.9f);
+        id = ICON_SEARCH;
         break;
     case vec_icon::browse:
-    {
-        dl->AddCircle(c, h * 0.84f, col, 24, 1.4f);
-        dl->AddLine(ImVec2(c.x - h * 0.84f, c.y), ImVec2(c.x + h * 0.84f, c.y), col, 1.3f);
-        ImVec2 pts[25];
-        for (int i = 0; i <= 24; ++i)
-        {
-            const float a = static_cast<float>(i) * 6.2831853f / 24.0f;
-            pts[i] = ImVec2(c.x + std::cos(a) * h * 0.36f, c.y + std::sin(a) * h * 0.84f);
-        }
-        dl->AddPolyline(pts, 25, col, 0, 1.3f);
+        id = ICON_GLOBE;
         break;
-    }
     case vec_icon::refresh:
-    {
-        const float r = h * 0.66f;
-        dl->PathArcTo(c, r, 0.7f, 5.5f, 24);
-        dl->PathStroke(col, 0, 1.5f);
-        const float a = 5.5f;
-        const ImVec2 tip(c.x + std::cos(a) * r, c.y + std::sin(a) * r);
-        const ImVec2 t1(tip.x - std::cos(a - 0.5f) * h * 0.36f, tip.y - std::sin(a - 0.5f) * h * 0.36f);
-        const ImVec2 t2(tip.x - std::cos(a + 0.5f) * h * 0.36f, tip.y - std::sin(a + 0.5f) * h * 0.36f);
-        dl->AddTriangleFilled(tip, t1, t2, col);
+        id = ICON_REFRESH;
         break;
-    }
     case vec_icon::copy:
-        dl->AddRect(ImVec2(c.x - h * 0.74f, c.y - h * 0.74f), ImVec2(c.x + h * 0.26f, c.y + h * 0.26f), col, 1.4f, 0,
-                    1.5f);
-        dl->AddRect(ImVec2(c.x - h * 0.26f, c.y - h * 0.26f), ImVec2(c.x + h * 0.74f, c.y + h * 0.74f), col, 1.4f, 0,
-                    1.5f);
+        id = ICON_COPY;
         break;
     case vec_icon::explorer:
-    {
-        const ImVec2 root(c.x - h * 0.48f, c.y - h * 0.62f);
-        const ImVec2 child_a(c.x + h * 0.48f, c.y - h * 0.62f);
-        const ImVec2 child_b(c.x + h * 0.48f, c.y + h * 0.62f);
-        dl->AddLine(ImVec2(root.x, root.y), ImVec2(root.x, child_b.y), col, 1.45f);
-        dl->AddLine(ImVec2(root.x, root.y), ImVec2(child_a.x - h * 0.16f, child_a.y), col, 1.45f);
-        dl->AddLine(ImVec2(root.x, child_b.y), ImVec2(child_b.x - h * 0.16f, child_b.y), col, 1.45f);
-        dl->AddRectFilled(ImVec2(root.x - h * 0.16f, root.y - h * 0.16f),
-                          ImVec2(root.x + h * 0.16f, root.y + h * 0.16f), col, 1.2f);
-        dl->AddRectFilled(ImVec2(child_a.x - h * 0.16f, child_a.y - h * 0.16f),
-                          ImVec2(child_a.x + h * 0.16f, child_a.y + h * 0.16f), col, 1.2f);
-        dl->AddRectFilled(ImVec2(child_b.x - h * 0.16f, child_b.y - h * 0.16f),
-                          ImVec2(child_b.x + h * 0.16f, child_b.y + h * 0.16f), col, 1.2f);
+        id = ICON_TREE;
         break;
     }
-    }
+    draw_solar_icon(dl, id, c, s, col);
 }
 
 bool icon_square_btn(const char* id, vec_icon icon, float size, bool active, const char* tooltip, bool outlined = true,
@@ -2577,14 +2515,14 @@ bool icon_square_btn(const char* id, vec_icon icon, float size, bool active, con
     const bool hovered = ImGui::IsItemHovered();
 
     if (active)
-        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgActive, 4.0f);
+        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgActive, 8.0f);
     else if (hovered)
-        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgHover, 4.0f);
+        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgHover, 8.0f);
     else if (outlined)
-        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgSurface, 4.0f);
+        dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), kBgSurface, 8.0f);
 
     if (active || outlined)
-        dl->AddRect(p, ImVec2(p.x + size, p.y + size), (active || hovered) ? kBorderStrong : kBorder, 4.0f);
+        dl->AddRect(p, ImVec2(p.x + size, p.y + size), (active || hovered) ? kBorderStrong : kBorder, 8.0f);
 
     ImU32 tint = forced_tint ? forced_tint : ((active || hovered) ? kTextPrimary : kTextSecondary);
     draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.48f, tint);
@@ -2608,8 +2546,8 @@ bool execute_primary_btn(const char* id, float height, float scale)
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(width, height));
     const bool hovered = ImGui::IsItemHovered();
 
-    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), hovered ? kBgPrimaryHover : kBgPrimary, 4.0f);
-    dl->AddRect(p, ImVec2(p.x + width, p.y + height), hovered ? IM_COL32(68, 68, 78, 255) : kBorderStrong, 4.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), hovered ? kAccentHover : kAccent, 8.0f);
+    dl->AddRect(p, ImVec2(p.x + width, p.y + height), IM_COL32(255, 255, 255, 28), 8.0f);
 
     draw_vec_icon(dl, vec_icon::play, ImVec2(p.x + pad_x + icon_sz * 0.5f, p.y + height * 0.5f), icon_sz,
                   IM_COL32(255, 255, 255, 255));
@@ -3056,7 +2994,7 @@ float browser_badge(ImDrawList* dl, ImVec2 pos, const char* text, ImU32 fg, ImU3
     const ImVec2 size = ImGui::CalcTextSize(text);
     const float h = 17.0f * scale;
     const float w = size.x + 12.0f * scale;
-    dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), bg, 4.0f);
+    dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), bg, 6.0f);
     dl->AddText(ImVec2(pos.x + 6.0f * scale, pos.y + (h - size.y) * 0.5f), fg, text);
     return w + 5.0f * scale;
 }
@@ -3068,25 +3006,22 @@ bool browser_button(const char* id, const char* label, float w, float h, bool pr
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(w, h));
     const bool hovered = ImGui::IsItemHovered() && enabled;
     const float t = smooth_value(id, hovered ? 1.0f : 0.0f, 20.0f);
-    const float round = 6.0f * module::core::graphics::c_graphics::dpi_scale;
+    const float round = 8.0f * module::core::graphics::c_graphics::dpi_scale;
 
     if (primary && enabled)
     {
-        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h),
-                          mix_color(IM_COL32(224, 225, 229, 255), IM_COL32(246, 247, 249, 255), t), round);
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), mix_color(kAccent, kAccentHover, t), round);
     }
     else
     {
         dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h),
-                          enabled ? mix_color(IM_COL32(26, 26, 30, 255), IM_COL32(38, 38, 43, 255), t)
-                                  : IM_COL32(22, 22, 25, 255),
-                          round);
+                          enabled ? mix_color(kCardBg, kBgHover, t) : IM_COL32(18, 19, 23, 255), round);
         dl->AddRect(p, ImVec2(p.x + w, p.y + h), mix_color(kBorder, kBorderStrong, t), round);
     }
 
     const ImVec2 text = ImGui::CalcTextSize(label);
     const ImU32 fg = !enabled  ? kTextMuted
-                     : primary ? IM_COL32(14, 14, 16, 255)
+                     : primary ? IM_COL32(255, 255, 255, 255)
                                : mix_color(kTextSecondary, kTextPrimary, t);
     dl->AddText(ImVec2(p.x + (w - text.x) * 0.5f, p.y + (h - text.y) * 0.5f), fg, label);
     return clicked && enabled;
@@ -3095,7 +3030,7 @@ bool browser_button(const char* id, const char* label, float w, float h, bool pr
 // ── New monochrome widgets ──────────────────────────────────────────────────
 
 // Pill switch with an eased knob. Off: charcoal track with a grey knob.
-// On: light grey track with a near-black knob.
+// On: accent track with a white knob.
 bool draw_toggle(const char* id, bool* value, float scale)
 {
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -3111,7 +3046,7 @@ bool draw_toggle(const char* id, bool* value, float scale)
     const ImVec2 a(p.x, p.y + 1.0f * scale);
     const ImVec2 b(p.x + w, p.y + h - 1.0f * scale);
     const float radius = (b.y - a.y) * 0.5f;
-    const ImU32 track = mix_color(hovered ? IM_COL32(60, 61, 68, 255) : kToggleOff, kBgPrimary, t);
+    const ImU32 track = mix_color(hovered ? IM_COL32(58, 61, 72, 255) : kToggleOff, kAccent, t);
     dl->AddRectFilled(a, b, track, radius);
     if (hovered)
         dl->AddRect(a, b, IM_COL32(255, 255, 255, 28), radius);
@@ -3130,7 +3065,7 @@ float accent_btn_width(const char* label, float scale, bool with_icon = false)
     return 14.0f * scale * 2.0f + ImGui::CalcTextSize(label).x + (with_icon ? 11.0f * scale + 7.0f * scale : 0.0f);
 }
 
-// Primary action button: light gradient surface with dark content.
+// Primary action button: accent surface with white content.
 bool accent_btn(const char* id, const char* label, float height, float scale, bool with_icon = false,
                 bool enabled = true)
 {
@@ -3150,23 +3085,17 @@ bool accent_btn(const char* id, const char* label, float height, float scale, bo
     if (enabled)
     {
         if (held)
-        {
-            dl->AddRectFilled(p, ImVec2(p.x + w, p.y + height), IM_COL32(198, 200, 206, 255), round);
-        }
+            dl->AddRectFilled(p, ImVec2(p.x + w, p.y + height), kAccentPressed, round);
         else
-        {
-            const ImU32 top = mix_color(IM_COL32(240, 241, 244, 255), IM_COL32(255, 255, 255, 255), t);
-            const ImU32 bottom = mix_color(IM_COL32(210, 212, 218, 255), IM_COL32(230, 232, 236, 255), t);
-            gradient_round_rect(dl, p, ImVec2(p.x + w, p.y + height), top, bottom, round);
-        }
-        dl->AddRect(p, ImVec2(p.x + w, p.y + height), IM_COL32(255, 255, 255, 56), round);
+            dl->AddRectFilled(p, ImVec2(p.x + w, p.y + height), mix_color(kAccent, kAccentHover, t), round);
+        dl->AddRect(p, ImVec2(p.x + w, p.y + height), IM_COL32(255, 255, 255, 30), round);
     }
     else
     {
-        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + height), IM_COL32(36, 36, 40, 255), round);
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + height), IM_COL32(30, 32, 38, 255), round);
     }
 
-    const ImU32 fg = enabled ? IM_COL32(14, 14, 16, 255) : kTextMuted;
+    const ImU32 fg = enabled ? IM_COL32(255, 255, 255, 255) : kTextMuted;
     float tx = p.x + pad;
     if (with_icon)
     {
@@ -3246,8 +3175,7 @@ bool chip_btn(const char* id, const char* label, float scale, bool primary = fal
 
     if (primary && enabled)
     {
-        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h),
-                          mix_color(IM_COL32(222, 223, 227, 255), IM_COL32(246, 247, 249, 255), t), round);
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), mix_color(kAccent, kAccentHover, t), round);
     }
     else if (danger && enabled)
     {
@@ -3258,13 +3186,13 @@ bool chip_btn(const char* id, const char* label, float scale, bool primary = fal
     else
     {
         const ImU32 bg =
-            enabled ? mix_color(IM_COL32(30, 30, 34, 255), IM_COL32(44, 44, 50, 255), t) : IM_COL32(24, 24, 27, 255);
+            enabled ? mix_color(kCardBg, kBgHover, t) : IM_COL32(20, 22, 27, 255);
         dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), bg, round);
         dl->AddRect(p, ImVec2(p.x + w, p.y + h), mix_color(kBorder, kBorderStrong, t), round);
     }
 
     const ImU32 fg = !enabled  ? kTextMuted
-                     : primary ? IM_COL32(14, 14, 16, 255)
+                     : primary ? IM_COL32(255, 255, 255, 255)
                      : danger  ? mix_color(IM_COL32(224, 122, 114, 255), IM_COL32(250, 146, 138, 255), t)
                                : mix_color(kTextSecondary, kTextPrimary, t);
     dl->AddText(ImVec2(p.x + (w - ts.x) * 0.5f, p.y + (h - ts.y) * 0.5f), fg, label);
@@ -3279,7 +3207,7 @@ bool tile_icon_btn(const char* id, vec_icon icon, float size, float scale, const
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
     const bool hovered = ImGui::IsItemHovered();
     const float t = smooth_value(id, hovered ? 1.0f : 0.0f, 20.0f);
-    dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), mix_color(kInputBg, IM_COL32(30, 30, 34, 255), t),
+    dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), mix_color(kInputBg, kBgHover, t),
                       8.0f * scale);
     dl->AddRect(p, ImVec2(p.x + size, p.y + size), mix_color(kBorder, kBorderStrong, t), 8.0f * scale);
     draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), 14.0f * scale,
@@ -5393,57 +5321,9 @@ int tree_find_by_full_name(const tree_snapshot_t& snapshot, const std::string& f
 
 void draw_tool_icon(ImDrawList* dl, int tool, ImVec2 c, float s, ImU32 col)
 {
-    const float h = s * 0.5f;
-    if (tool == 0)
-    {
-        dl->AddTriangleFilled(ImVec2(c.x - h * 0.55f, c.y - h * 0.85f), ImVec2(c.x - h * 0.55f, c.y + h * 0.50f),
-                              ImVec2(c.x + h * 0.20f, c.y - h * 0.10f), col);
-        dl->AddLine(ImVec2(c.x - h * 0.10f, c.y + h * 0.10f), ImVec2(c.x + h * 0.32f, c.y + h * 0.85f), col, 1.9f);
-    }
-    else if (tool == 1)
-    {
-        const float t = 1.7f;
-        dl->AddLine(ImVec2(c.x - h * 0.85f, c.y), ImVec2(c.x + h * 0.85f, c.y), col, t);
-        dl->AddLine(ImVec2(c.x, c.y - h * 0.85f), ImVec2(c.x, c.y + h * 0.85f), col, t);
-        const float a = h * 0.32f;
-        const float ah = h * 0.85f;
-        dl->AddLine(ImVec2(c.x - ah, c.y), ImVec2(c.x - ah + a, c.y - a), col, t);
-        dl->AddLine(ImVec2(c.x - ah, c.y), ImVec2(c.x - ah + a, c.y + a), col, t);
-        dl->AddLine(ImVec2(c.x + ah, c.y), ImVec2(c.x + ah - a, c.y - a), col, t);
-        dl->AddLine(ImVec2(c.x + ah, c.y), ImVec2(c.x + ah - a, c.y + a), col, t);
-        dl->AddLine(ImVec2(c.x, c.y - ah), ImVec2(c.x - a, c.y - ah + a), col, t);
-        dl->AddLine(ImVec2(c.x, c.y - ah), ImVec2(c.x + a, c.y - ah + a), col, t);
-        dl->AddLine(ImVec2(c.x, c.y + ah), ImVec2(c.x - a, c.y + ah - a), col, t);
-        dl->AddLine(ImVec2(c.x, c.y + ah), ImVec2(c.x + a, c.y + ah - a), col, t);
-    }
-    else if (tool == 2)
-    {
-        const float r = h * 0.72f;
-        const float t = 1.8f;
-        ImVec2 prev(c.x + r, c.y);
-        for (int i = 1; i <= 12; ++i)
-        {
-            const float ang = (static_cast<float>(i) / 14.0f) * 6.2831853f - 1.1f;
-            const ImVec2 p(c.x + std::cos(ang) * r, c.y + std::sin(ang) * r);
-            if (i >= 2)
-                dl->AddLine(prev, p, col, t);
-            prev = p;
-        }
-        const ImVec2 tip(c.x + std::cos(6.2831853f - 1.1f) * r, c.y + std::sin(6.2831853f - 1.1f) * r);
-        dl->AddTriangleFilled(ImVec2(tip.x - h * 0.42f, tip.y + h * 0.02f),
-                              ImVec2(tip.x + h * 0.34f, tip.y - h * 0.14f),
-                              ImVec2(tip.x + h * 0.02f, tip.y + h * 0.42f), col);
-    }
-    else
-    {
-        const float r = h * 0.72f;
-        const float t = 1.7f;
-        dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), col, t);
-        dl->AddLine(ImVec2(c.x + r, c.y - r), ImVec2(c.x + r - h * 0.42f, c.y - r + h * 0.16f), col, t);
-        dl->AddLine(ImVec2(c.x + r, c.y - r), ImVec2(c.x + r - h * 0.16f, c.y - r + h * 0.42f), col, t);
-        dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x - r + h * 0.42f, c.y + r - h * 0.16f), col, t);
-        dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x - r + h * 0.16f, c.y + r - h * 0.42f), col, t);
-    }
+    using namespace module::core::graphics::ui;
+    const int id = tool == 0 ? ICON_CURSOR : (tool == 1 ? ICON_MOVE : (tool == 2 ? ICON_ROTATE : ICON_SCALE));
+    draw_solar_icon(dl, id, c, s, col);
 }
 
 bool explorer_tool_button(const char* id, const char* label, int icon_tool, bool active, float scale)
@@ -5463,7 +5343,7 @@ bool explorer_tool_button(const char* id, const char* label, int icon_tool, bool
     const float round = 8.0f * scale;
     if (active)
     {
-        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(255, 255, 255, 24), round);
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), kBgActive, round);
         dl->AddRect(p, ImVec2(p.x + w, p.y + h), kBorderStrong, round);
     }
     else if (t > 0.01f)
@@ -5551,9 +5431,9 @@ bool explorer_context_menu(const tree_node_t& node, float scale, std::string& se
     PushStyleVar(ImGuiStyleVar_PopupRounding, 10.0f * scale);
     PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
     PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 2.0f * scale));
-    PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.066f, 0.066f, 0.078f, 1.0f));
-    PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.24f, 0.28f, 1.0f));
-    PushStyleColor(ImGuiCol_Text, ImVec4(0.88f, 0.89f, 0.93f, 1.0f));
+    PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.078f, 0.086f, 0.106f, 1.0f));
+    PushStyleColor(ImGuiCol_Border, ImVec4(0.22f, 0.24f, 0.29f, 1.0f));
+    PushStyleColor(ImGuiCol_Text, ImVec4(0.93f, 0.94f, 0.96f, 1.0f));
     bool open = BeginPopupContextItem("##explorer_row_ctx");
     if (open)
     {
@@ -5865,7 +5745,7 @@ void module::core::graphics::ui::c_ui::draw()
             ImDrawList* dl = GetWindowDrawList();
             const ImVec2 origin = GetWindowPos();
             const ImVec2 size = GetWindowSize();
-            const float shell_round = 12.0f * scale;
+            const float shell_round = 14.0f * scale;
             const ImVec2 win_min = origin;
             const ImVec2 win_max = ImVec2(origin.x + size.x, origin.y + size.y);
             const float body_y = origin.y + topbar_h;
@@ -5878,8 +5758,8 @@ void module::core::graphics::ui::c_ui::draw()
             gradient_round_rect(dl, win_min, win_max, kShellTop, kShellBottom, shell_round);
             dl->AddRectFilledMultiColor(ImVec2(origin.x + shell_round, origin.y),
                                         ImVec2(origin.x + size.x - shell_round, origin.y + 1.0f),
-                                        IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 40),
-                                        IM_COL32(255, 255, 255, 40), IM_COL32(255, 255, 255, 0));
+                                        IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 18),
+                                        IM_COL32(255, 255, 255, 18), IM_COL32(255, 255, 255, 0));
 
             // ── Top bar ──
             {
@@ -5890,28 +5770,31 @@ void module::core::graphics::ui::c_ui::draw()
                 dl->AddText(bold_font, brand_sz, ImVec2(brand_x, origin.y + (topbar_h - brand_ts.y) * 0.5f),
                             kTextPrimary, ModuleInfo::BrandTitle);
 
-                // Version pill
-                const float pill_sz = 12.0f * scale;
-                const ImVec2 ver_ts = GetFont()->CalcTextSizeA(pill_sz, FLT_MAX, 0.0f, ModuleInfo::VersionLabel);
-                const float pill_h = 20.0f * scale;
-                const float pill_w = ver_ts.x + 16.0f * scale;
-                const float pill_x = brand_x + brand_ts.x + 10.0f * scale;
-                const float pill_y = origin.y + (topbar_h - pill_h) * 0.5f;
-                dl->AddRectFilled(ImVec2(pill_x, pill_y), ImVec2(pill_x + pill_w, pill_y + pill_h),
-                                  IM_COL32(255, 255, 255, 8), pill_h * 0.5f);
-                dl->AddRect(ImVec2(pill_x, pill_y), ImVec2(pill_x + pill_w, pill_y + pill_h),
-                            IM_COL32(255, 255, 255, 20), pill_h * 0.5f);
-                dl->AddText(GetFont(), pill_sz, ImVec2(pill_x + 8.0f * scale, pill_y + (pill_h - ver_ts.y) * 0.5f),
-                            kTextSecondary, ModuleInfo::VersionLabel);
-
-                const std::string update_status = Updater::GetStatusMessage();
-                if (!update_status.empty())
+                // Version pill: only when the centered nav leaves room for it.
+                if (size.x > 980.0f * scale)
                 {
-                    const float dot_x = pill_x + pill_w + 14.0f * scale;
-                    dl->AddCircleFilled(ImVec2(dot_x, origin.y + topbar_h * 0.5f), 3.0f * scale, kGreen);
-                    dl->AddText(GetFont(), pill_sz,
-                                ImVec2(dot_x + 8.0f * scale, origin.y + (topbar_h - ver_ts.y) * 0.5f),
-                                IM_COL32(150, 216, 172, 255), update_status.c_str());
+                    const float pill_sz = 12.0f * scale;
+                    const ImVec2 ver_ts = GetFont()->CalcTextSizeA(pill_sz, FLT_MAX, 0.0f, ModuleInfo::VersionLabel);
+                    const float pill_h = 20.0f * scale;
+                    const float pill_w = ver_ts.x + 16.0f * scale;
+                    const float pill_x = brand_x + brand_ts.x + 10.0f * scale;
+                    const float pill_y = origin.y + (topbar_h - pill_h) * 0.5f;
+                    dl->AddRectFilled(ImVec2(pill_x, pill_y), ImVec2(pill_x + pill_w, pill_y + pill_h),
+                                      kBgSurface, pill_h * 0.5f);
+                    dl->AddRect(ImVec2(pill_x, pill_y), ImVec2(pill_x + pill_w, pill_y + pill_h), kBorder,
+                                pill_h * 0.5f);
+                    dl->AddText(GetFont(), pill_sz, ImVec2(pill_x + 8.0f * scale, pill_y + (pill_h - ver_ts.y) * 0.5f),
+                                kTextSecondary, ModuleInfo::VersionLabel);
+
+                    const std::string update_status = Updater::GetStatusMessage();
+                    if (!update_status.empty())
+                    {
+                        const float dot_x = pill_x + pill_w + 14.0f * scale;
+                        dl->AddCircleFilled(ImVec2(dot_x, origin.y + topbar_h * 0.5f), 3.0f * scale, kGreen);
+                        dl->AddText(GetFont(), pill_sz,
+                                    ImVec2(dot_x + 8.0f * scale, origin.y + (topbar_h - ver_ts.y) * 0.5f),
+                                    IM_COL32(150, 216, 172, 255), update_status.c_str());
+                    }
                 }
 
                 // Center navigation: capsule with a sliding active pill.
@@ -5942,7 +5825,7 @@ void module::core::graphics::ui::c_ui::draw()
                 }
                 const float capsule_h = nav_h + nav_pad * 2.0f;
                 dl->AddRectFilled(ImVec2(nav_x, nav_y - nav_pad), ImVec2(nav_x + nav_total, nav_y + nav_h + nav_pad),
-                                  IM_COL32(0, 0, 0, 70), capsule_h * 0.5f);
+                                  IM_COL32(14, 15, 19, 255), capsule_h * 0.5f);
                 dl->AddRect(ImVec2(nav_x, nav_y - nav_pad), ImVec2(nav_x + nav_total, nav_y + nav_h + nav_pad), kBorder,
                             capsule_h * 0.5f);
 
@@ -5973,9 +5856,9 @@ void module::core::graphics::ui::c_ui::draw()
                 }
                 const float nav_pill_x = nav_x + nav_pill_off;
                 dl->AddRectFilled(ImVec2(nav_pill_x, nav_y), ImVec2(nav_pill_x + nav_pill_w, nav_y + nav_h),
-                                  IM_COL32(255, 255, 255, 22), 9.0f * scale);
-                dl->AddRect(ImVec2(nav_pill_x, nav_y), ImVec2(nav_pill_x + nav_pill_w, nav_y + nav_h),
-                            IM_COL32(255, 255, 255, 30), 9.0f * scale);
+                                  kBgActive, 10.0f * scale);
+                dl->AddRect(ImVec2(nav_pill_x, nav_y), ImVec2(nav_pill_x + nav_pill_w, nav_y + nav_h), kBorderStrong,
+                            10.0f * scale);
 
                 for (int i = 0; i < 6; ++i)
                 {
@@ -6036,10 +5919,12 @@ void module::core::graphics::ui::c_ui::draw()
             // ── Pane surfaces ──
             if (show_sidebar)
             {
-                dl->AddRectFilled(ImVec2(origin.x, body_y), ImVec2(origin.x + sidebar_w, body_y + body_h), kSidebarBg,
-                                  shell_round, ImDrawFlags_RoundCornersBottomLeft);
-                dl->AddLine(ImVec2(origin.x + sidebar_w, body_y), ImVec2(origin.x + sidebar_w, body_y + body_h),
-                            kBorder, 1.0f);
+                // Sidebar is an inset rounded card, separated from the main pane
+                // by a strip of shell background.
+                const ImVec2 side_min(origin.x + 8.0f * scale, body_y + 2.0f * scale);
+                const ImVec2 side_max(origin.x + sidebar_w - 4.0f * scale, body_y + body_h - 6.0f * scale);
+                dl->AddRectFilled(side_min, side_max, kSidebarBg, 12.0f * scale);
+                dl->AddRect(side_min, side_max, kBorder, 12.0f * scale);
                 dl->AddRectFilled(ImVec2(main_x, body_y), ImVec2(origin.x + size.x, body_y + body_h), kPaneBg,
                                   shell_round, ImDrawFlags_RoundCornersBottomRight);
             }
@@ -6093,7 +5978,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             const ImVec2 t_min(tx + 1.0f * scale, tab_y);
                             const ImVec2 t_max(tx + tab_w - 1.0f * scale, tab_y + tab_h);
-                            const float tr = 8.0f * scale;
+                            const float tr = 9.0f * scale;
                             if (is_active)
                             {
                                 tdl->AddRectFilled(t_min, t_max, kBgActive, tr);
@@ -6131,7 +6016,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         ImVec2(cx + 17.0f * scale, t_org.y + (tabstrip_h + 18.0f * scale) * 0.5f),
                                         IM_COL32(255, 255, 255, static_cast<int>(18 * x_t)), 5.0f * scale);
                                 draw_vec_icon(tdl, vec_icon::close,
-                                              ImVec2(cx + 9.0f * scale, t_org.y + tabstrip_h * 0.5f), 8.0f * scale,
+                                              ImVec2(cx + 9.0f * scale, t_org.y + tabstrip_h * 0.5f), 10.0f * scale,
                                               mix_color(kTextMuted, kTextPrimary, x_t));
                             }
 
@@ -6242,7 +6127,7 @@ void module::core::graphics::ui::c_ui::draw()
                     {
                         const ImVec2 ed_min(m_org.x + 12.0f * scale, m_org.y + tabstrip_h + toolbar_h + 8.0f * scale);
                         const ImVec2 ed_max(m_org.x + main_w - 12.0f * scale, m_org.y + body_h - 10.0f * scale);
-                        const float ed_round = 10.0f * scale;
+                        const float ed_round = 12.0f * scale;
                         mdl->AddRectFilled(ed_min, ed_max, kEditorBg, ed_round);
                         mdl->AddRect(ed_min, ed_max, kBorder, ed_round);
 
@@ -6277,9 +6162,9 @@ void module::core::graphics::ui::c_ui::draw()
                     SetCursorScreenPos(ImVec2(m_org.x + 14.0f * scale, cy));
                     PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
                     PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 6.0f * scale));
-                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.082f, 0.090f, 0.110f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.106f, 0.114f, 0.137f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.129f, 0.137f, 0.161f, 1.0f));
                     SetNextItemWidth(field_w);
                     InputTextWithHint("##log_filter", "Filter output...", log_filter, sizeof(log_filter));
                     PopStyleColor(3);
@@ -6764,11 +6649,11 @@ void module::core::graphics::ui::c_ui::draw()
                                 {
                                     PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
                                     PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 6.0f * scale));
-                                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
-                                    PushStyleColor(ImGuiCol_Text, ImVec4(0.941f, 0.945f, 0.957f, 1.0f));
-                                    PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.56f, 0.58f, 0.62f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.082f, 0.090f, 0.110f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.106f, 0.114f, 0.137f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.129f, 0.137f, 0.161f, 1.0f));
+                                    PushStyleColor(ImGuiCol_Text, ImVec4(0.953f, 0.957f, 0.969f, 1.0f));
+                                    PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.52f, 0.54f, 0.60f, 1.0f));
                                 };
                                 auto si_pop_input_style = [&]()
                                 {
@@ -6857,11 +6742,11 @@ void module::core::graphics::ui::c_ui::draw()
                                         ImVec2(x + w - card_pad - slider_w, top + (row_h - slider_h) * 0.5f));
                                     PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * scale);
                                     PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * scale, 4.0f * scale));
-                                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
-                                    PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.78f, 0.79f, 0.82f, 1.0f));
-                                    PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.95f, 0.95f, 0.97f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.082f, 0.090f, 0.110f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.106f, 0.114f, 0.137f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.129f, 0.137f, 0.161f, 1.0f));
+                                    PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.23f, 0.51f, 0.96f, 1.0f));
+                                    PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.31f, 0.56f, 0.98f, 1.0f));
                                     SetNextItemWidth(slider_w);
                                     const bool changed = SliderInt(id, value, vmin, vmax, fmt);
                                     const bool committed = IsItemDeactivatedAfterEdit();
@@ -7376,9 +7261,9 @@ void module::core::graphics::ui::c_ui::draw()
                                     SetCursorScreenPos(ImVec2(field_x, field_y));
                                     PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
                                     PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 6.0f * scale));
-                                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.082f, 0.090f, 0.110f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.106f, 0.114f, 0.137f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.129f, 0.137f, 0.161f, 1.0f));
                                     SetNextItemWidth(field_w);
                                     InputTextWithHint("##hwid_profile", "HWID profile", hwid_profile,
                                                       sizeof(hwid_profile));
@@ -7479,11 +7364,11 @@ void module::core::graphics::ui::c_ui::draw()
                                     SetCursorScreenPos(ImVec2(x, y));
                                     PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
                                     PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0f * scale, 8.0f * scale));
-                                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
-                                    PushStyleColor(ImGuiCol_Text, ImVec4(0.941f, 0.945f, 0.957f, 1.0f));
-                                    PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.56f, 0.58f, 0.62f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.082f, 0.090f, 0.110f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.106f, 0.114f, 0.137f, 1.0f));
+                                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.129f, 0.137f, 0.161f, 1.0f));
+                                    PushStyleColor(ImGuiCol_Text, ImVec4(0.953f, 0.957f, 0.969f, 1.0f));
+                                    PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.52f, 0.54f, 0.60f, 1.0f));
                                     SetNextItemWidth(w);
                                     InputTextWithHint("##blocklist_search", "Search functions and services...",
                                                       blocklist_filter, sizeof(blocklist_filter));
@@ -7738,9 +7623,9 @@ void module::core::graphics::ui::c_ui::draw()
                     SetCursorScreenPos(ImVec2(search_x, ctrl_y + 1.0f * scale));
                     PushStyleVar(ImGuiStyleVar_FrameRounding, 9.0f * scale);
                     PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(11.0f * scale, 6.0f * scale));
-                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.082f, 0.090f, 0.110f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.106f, 0.114f, 0.137f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.129f, 0.137f, 0.161f, 1.0f));
                     SetNextItemWidth(search_w);
                     InputTextWithHint("##explorer_search", "Search instances or classes...", explorer_filter,
                                       sizeof(explorer_filter));
@@ -8185,9 +8070,9 @@ void module::core::graphics::ui::c_ui::draw()
                     SetCursorScreenPos(ImVec2(m_org.x, m_org.y + bar_h));
                     PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 10.0f * scale));
                     PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10.0f * scale);
-                    PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.03f, 0.03f, 0.04f, 1.0f));
-                    PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.24f, 0.25f, 0.29f, 1.0f));
-                    PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.36f, 0.38f, 0.44f, 1.0f));
+                    PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+                    PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.24f, 0.26f, 0.32f, 1.0f));
+                    PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.34f, 0.37f, 0.45f, 1.0f));
                     if (BeginChild("##instances_scroll", ImVec2(main_w, body_h - bar_h), false,
                                    ImGuiWindowFlags_AlwaysUseWindowPadding))
                     {
@@ -8414,7 +8299,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     char log_id[64];
                                     snprintf(log_id, sizeof(log_id), "##inst_log_%llu_%zu",
                                              static_cast<unsigned long long>(selected_batch.batchId), idx);
-                                    PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.035f, 0.035f, 0.043f, 1.0f));
+                                    PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.063f, 0.067f, 0.082f, 1.0f));
                                     PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 6.0f * scale));
                                     if (BeginChild(log_id, ImVec2(ImMax(120.0f * scale, inner_w), log_h), true))
                                     {
@@ -8468,9 +8353,9 @@ void module::core::graphics::ui::c_ui::draw()
                     SetCursorScreenPos(ImVec2(search_x, control_y));
                     PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
                     PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 6.0f * scale));
-                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.071f, 0.071f, 0.082f, 1.0f));
-                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.082f, 0.090f, 0.110f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.106f, 0.114f, 0.137f, 1.0f));
+                    PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.129f, 0.137f, 0.161f, 1.0f));
                     SetNextItemWidth(search_w);
                     const bool submit = InputTextWithHint("##browser_search", "Search ScriptBlox...", browser_query,
                                                           sizeof(browser_query), ImGuiInputTextFlags_EnterReturnsTrue);
@@ -8858,9 +8743,9 @@ void module::core::graphics::ui::c_ui::draw()
 
                     // Search field
                     const float search_h = 30.0f * scale;
-                    const float s_x = s_org.x + 10.0f * scale;
-                    const float s_w = sidebar_w - 20.0f * scale;
-                    const float s_y = s_org.y + 12.0f * scale;
+                    const float s_x = s_org.x + 16.0f * scale;
+                    const float s_w = sidebar_w - 28.0f * scale;
+                    const float s_y = s_org.y + 10.0f * scale;
                     const ImVec2 s_min(s_x, s_y);
                     const ImVec2 s_max(s_x + s_w, s_y + search_h);
                     sdl->AddRectFilled(s_min, s_max, kInputBg, 8.0f * scale);
@@ -8893,7 +8778,7 @@ void module::core::graphics::ui::c_ui::draw()
                     static bool scripts_open = true;
 
                     const float cap_sz = 12.0f * scale;
-                    const float list_top = s_org.y + 12.0f * scale + search_h + 10.0f * scale;
+                    const float list_top = s_org.y + 10.0f * scale + search_h + 10.0f * scale;
                     SetCursorScreenPos(ImVec2(s_org.x, list_top));
                     PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
                     BeginChild("##side_list", ImVec2(sidebar_w, body_h - (list_top - s_org.y)), false);
@@ -8938,8 +8823,8 @@ void module::core::graphics::ui::c_ui::draw()
 
                         auto section_header = [&](const char* id, const char* label, int count, bool* open)
                         {
-                            const ImVec2 p(l_org.x + 8.0f * scale, y);
-                            const float rw = sidebar_w - 16.0f * scale;
+                            const ImVec2 p(l_org.x + 14.0f * scale, y);
+                            const float rw = sidebar_w - 28.0f * scale;
                             SetCursorScreenPos(p);
                             const bool clicked = InvisibleButton(id, ImVec2(rw, header_h));
                             const bool hovered = IsItemHovered();
@@ -8980,8 +8865,8 @@ void module::core::graphics::ui::c_ui::draw()
 
                         auto entry_row = [&](const explorer_entry_t& item, const char* id)
                         {
-                            const ImVec2 p(l_org.x + 8.0f * scale, y);
-                            const float rw = sidebar_w - 16.0f * scale;
+                            const ImVec2 p(l_org.x + 14.0f * scale, y);
+                            const float rw = sidebar_w - 28.0f * scale;
                             SetCursorScreenPos(p);
                             const bool clicked = InvisibleButton(id, ImVec2(rw, row_h));
                             const bool hovered = IsItemHovered();
@@ -8993,8 +8878,8 @@ void module::core::graphics::ui::c_ui::draw()
                             const ImVec2 r_max(p.x + rw, p.y + row_h - 1.0f * scale);
                             if (active)
                             {
-                                ldl->AddRectFilled(r_min, r_max, kBgActive, 7.0f * scale);
-                                ldl->AddRect(r_min, r_max, kBorder, 7.0f * scale);
+                                ldl->AddRectFilled(r_min, r_max, kBgActive, 8.0f * scale);
+                                ldl->AddRect(r_min, r_max, kBorder, 8.0f * scale);
                                 ldl->AddRectFilled(ImVec2(r_min.x + 5.0f * scale, r_min.y + 8.0f * scale),
                                                    ImVec2(r_min.x + 7.0f * scale, r_max.y - 8.0f * scale), kBgPrimary,
                                                    1.0f * scale);
@@ -9002,7 +8887,7 @@ void module::core::graphics::ui::c_ui::draw()
                             else if (hover_t > 0.01f)
                             {
                                 ldl->AddRectFilled(r_min, r_max, IM_COL32(255, 255, 255, static_cast<int>(8 * hover_t)),
-                                                   7.0f * scale);
+                                                   8.0f * scale);
                             }
 
                             draw_lua_logo(ldl, ImVec2(p.x + 22.0f * scale, p.y + row_h * 0.5f), 5.0f * scale,
@@ -9021,7 +8906,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                         auto empty_hint = [&](const char* text)
                         {
-                            ldl->AddText(ImVec2(l_org.x + 24.0f * scale, y + 4.0f * scale), kTextMuted, text);
+                            ldl->AddText(ImVec2(l_org.x + 30.0f * scale, y + 4.0f * scale), kTextMuted, text);
                             y += 26.0f * scale;
                         };
 
@@ -9066,12 +8951,12 @@ void module::core::graphics::ui::c_ui::draw()
             // ── Status bar ──
             {
                 const float sb_y = origin.y + size.y - statusbar_h;
-                dl->AddRectFilled(ImVec2(origin.x, sb_y), win_max, IM_COL32(11, 11, 13, 255), shell_round,
+                dl->AddRectFilled(ImVec2(origin.x, sb_y), win_max, IM_COL32(11, 12, 15, 255), shell_round,
                                   ImDrawFlags_RoundCornersBottom);
                 dl->AddRectFilledMultiColor(ImVec2(origin.x + shell_round, sb_y),
                                             ImVec2(origin.x + size.x - shell_round, sb_y + 1.0f),
-                                            IM_COL32(33, 33, 37, 0), IM_COL32(33, 33, 37, 230),
-                                            IM_COL32(33, 33, 37, 230), IM_COL32(33, 33, 37, 0));
+                                            IM_COL32(35, 37, 44, 0), IM_COL32(35, 37, 44, 230),
+                                            IM_COL32(35, 37, 44, 230), IM_COL32(35, 37, 44, 0));
 
                 const float small_sz = 12.0f * scale;
                 dl->AddText(GetFont(), small_sz,
@@ -9128,7 +9013,7 @@ void module::core::graphics::ui::c_ui::draw()
             }
 
             // Shell rim drawn last so it sits above pane and status surfaces.
-            dl->AddRect(win_min, win_max, kBorderStrong, shell_round, 0, 1.0f);
+            dl->AddRect(win_min, win_max, kBorder, shell_round, 0, 1.0f);
         }
         End();
 
@@ -9218,8 +9103,8 @@ void module::core::graphics::ui::c_ui::draw()
                 PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
                 PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 5.0f * scale));
                 PushStyleColor(ImGuiCol_FrameBg, kInputBg);
-                PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.094f, 0.106f, 1.0f));
-                PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.118f, 0.118f, 0.133f, 1.0f));
+                PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.106f, 0.114f, 0.137f, 1.0f));
+                PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.129f, 0.137f, 0.161f, 1.0f));
                 SetNextItemWidth(ws.x - body_pad * 2.0f);
                 InputTextWithHint("##explorer_prop_filter", "Filter properties...", win.filter, sizeof(win.filter));
                 PopStyleColor(3);

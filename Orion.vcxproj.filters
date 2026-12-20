@@ -431,7 +431,7 @@
     <ClInclude Include="src\renderer\render_chain.hpp">
       <Filter>src\renderer</Filter>
     </ClInclude>
-    <ClInclude Include="src\renderer\ui\icons_atlas.hpp">
+    <ClInclude Include="src\renderer\ui\solar_icons.hpp">
       <Filter>src\renderer\ui</Filter>
     </ClInclude>
     <ClInclude Include="src\renderer\ui\ui.hpp">

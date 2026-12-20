@@ -214,7 +214,7 @@
     <ClInclude Include="src\renderer\anti_afk.hpp" />
     <ClInclude Include="src\renderer\graphics.hpp" />
     <ClInclude Include="src\renderer\render_chain.hpp" />
-    <ClInclude Include="src\renderer\ui\icons_atlas.hpp" />
+    <ClInclude Include="src\renderer\ui\solar_icons.hpp" />
     <ClInclude Include="src\renderer\ui\ui.hpp" />
     <ClInclude Include="src\utils\utils.hpp" />
     <ClInclude Include="third_party\cpp-httplib\httplib.h" />
