@@ -2377,28 +2377,19 @@ void draw_lua_logo(ImDrawList* dl, ImVec2 center, float radius, ImU32 color)
 void draw_solar_icon(ImDrawList* dl, int icon, ImVec2 center, float size, ImU32 col)
 {
     using namespace module::core::graphics::ui;
-    if (icon < 0 || icon >= ICON_COUNT)
+    void* atlas = c_ui::icon_atlas;
+    if (!atlas || icon < 0 || icon >= ICON_COUNT)
         return;
-    const solar_icon_range_t range = solar_icon_ranges[icon];
-    const float unit = size / 24.0f;
-    const float ox = center.x - 12.0f * unit;
-    const float oy = center.y - 12.0f * unit;
-    const float thickness = ImMax(1.1f, size * 0.072f);
-    static thread_local std::vector<ImVec2> pts;
-    for (unsigned short i = 0; i < range.count; ++i)
-    {
-        const solar_subpath_t& sp = solar_subpaths[range.first + i];
-        pts.resize(sp.count);
-        for (unsigned short j = 0; j < sp.count; ++j)
-        {
-            const unsigned int pi = static_cast<unsigned int>(sp.first + j) * 2u;
-            pts[j] = ImVec2(ox + solar_points[pi] * unit, oy + solar_points[pi + 1] * unit);
-        }
-        if (sp.filled)
-            dl->AddConvexPolyFilled(pts.data(), static_cast<int>(sp.count), col);
-        else
-            dl->AddPolyline(pts.data(), static_cast<int>(sp.count), col, sp.closed ? ImDrawFlags_Closed : 0, thickness);
-    }
+
+    const int c = icon % 8;
+    const int r = icon / 8;
+    const float u0 = static_cast<float>(c * icon_atlas_cell) / static_cast<float>(icon_atlas_width);
+    const float v0 = static_cast<float>(r * icon_atlas_cell) / static_cast<float>(icon_atlas_height);
+    const float u1 = static_cast<float>((c + 1) * icon_atlas_cell) / static_cast<float>(icon_atlas_width);
+    const float v1 = static_cast<float>((r + 1) * icon_atlas_cell) / static_cast<float>(icon_atlas_height);
+    const float h = size * 0.5f;
+    dl->AddImage(reinterpret_cast<ImTextureID>(atlas), ImVec2(center.x - h, center.y - h),
+                 ImVec2(center.x + h, center.y + h), ImVec2(u0, v0), ImVec2(u1, v1), col);
 }
 
 void draw_atlas_icon(int icon, ImVec2 center, float size, ImU32 tint)
@@ -2422,7 +2413,7 @@ bool atlas_square_btn(const char* id, int icon, float size, bool active, const c
         dl->AddRect(p, ImVec2(p.x + size, p.y + size), kBorderStrong, 8.0f);
 
     const ImU32 tint = (active || hovered) ? IM_COL32(250, 252, 255, 255) : IM_COL32(185, 192, 204, 255);
-    draw_atlas_icon(icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.72f, tint);
+    draw_atlas_icon(icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.70f, tint);
 
     if (hovered && tooltip && tooltip[0] != '\0')
         ImGui::SetTooltip("%s", tooltip);
@@ -2526,7 +2517,7 @@ bool icon_square_btn(const char* id, vec_icon icon, float size, bool active, con
         dl->AddRect(p, ImVec2(p.x + size, p.y + size), (active || hovered) ? kBorderStrong : kBorder, 8.0f);
 
     ImU32 tint = forced_tint ? forced_tint : ((active || hovered) ? kTextPrimary : kTextSecondary);
-    draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.48f, tint);
+    draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.52f, tint);
 
     if (hovered && tooltip && tooltip[0] != '\0')
         ImGui::SetTooltip("%s", tooltip);
@@ -2538,7 +2529,7 @@ bool execute_primary_btn(const char* id, float height, float scale)
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const char* label = "Execute";
     const ImVec2 text_sz = ImGui::CalcTextSize(label);
-    const float icon_sz = 10.5f * scale;
+    const float icon_sz = 12.0f * scale;
     const float pad_x = 11.0f * scale;
     const float gap = 6.0f * scale;
     const float width = pad_x + icon_sz + gap + text_sz.x + pad_x;
@@ -3063,7 +3054,7 @@ bool draw_toggle(const char* id, bool* value, float scale)
 
 float accent_btn_width(const char* label, float scale, bool with_icon = false)
 {
-    return 14.0f * scale * 2.0f + ImGui::CalcTextSize(label).x + (with_icon ? 11.0f * scale + 7.0f * scale : 0.0f);
+    return 14.0f * scale * 2.0f + ImGui::CalcTextSize(label).x + (with_icon ? 12.0f * scale + 7.0f * scale : 0.0f);
 }
 
 // Primary action button: accent surface with white content.
@@ -3073,7 +3064,7 @@ bool accent_btn(const char* id, const char* label, float height, float scale, bo
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float pad = 14.0f * scale;
-    const float icon_sz = 11.0f * scale;
+    const float icon_sz = 12.0f * scale;
     const float gap = 7.0f * scale;
     const ImVec2 ts = ImGui::CalcTextSize(label);
     const float w = pad * 2.0f + ts.x + (with_icon ? icon_sz + gap : 0.0f);
@@ -3109,7 +3100,7 @@ bool accent_btn(const char* id, const char* label, float height, float scale, bo
 
 float ghost_btn_width(const char* label, float scale)
 {
-    return 10.0f * scale + 14.0f * scale + 7.0f * scale + ImGui::CalcTextSize(label).x + 10.0f * scale;
+    return 10.0f * scale + 15.0f * scale + 7.0f * scale + ImGui::CalcTextSize(label).x + 10.0f * scale;
 }
 
 // Icon + label toolbar button; stays quiet until hovered.
@@ -3119,7 +3110,7 @@ bool ghost_btn(const char* id, vec_icon icon, const char* label, float scale, bo
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 ts = ImGui::CalcTextSize(label);
     const float pad = 10.0f * scale;
-    const float icon_sz = 14.0f * scale;
+    const float icon_sz = 15.0f * scale;
     const float gap = 7.0f * scale;
     const float w = pad + icon_sz + gap + ts.x + pad;
     const float h = 30.0f * scale;
@@ -3148,7 +3139,7 @@ bool ghost_icon_btn(const char* id, vec_icon icon, float size, float scale, cons
     if (t > 0.01f)
         dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), IM_COL32(255, 255, 255, static_cast<int>(10 * t)),
                           8.0f * scale);
-    draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), 14.0f * scale,
+    draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), 15.0f * scale,
                   mix_color(kTextSecondary, kTextPrimary, t));
     if (hovered && tip && tip[0])
         ImGui::SetTooltip("%s", tip);
@@ -3209,7 +3200,7 @@ bool tile_icon_btn(const char* id, vec_icon icon, float size, float scale, const
     const float t = smooth_value(id, hovered ? 1.0f : 0.0f, 20.0f);
     dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), mix_color(kInputBg, kBgHover, t), 8.0f * scale);
     dl->AddRect(p, ImVec2(p.x + size, p.y + size), mix_color(kBorder, kBorderStrong, t), 8.0f * scale);
-    draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), 14.0f * scale,
+    draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), 15.0f * scale,
                   mix_color(kTextSecondary, kTextPrimary, t));
     if (hovered && tip && tip[0])
         ImGui::SetTooltip("%s", tip);
@@ -3232,7 +3223,7 @@ bool window_ctrl_btn(const char* id, vec_icon icon, float size, float scale, boo
     }
     const ImU32 tint = danger ? mix_color(kTextSecondary, IM_COL32(255, 158, 150, 255), t)
                               : mix_color(kTextSecondary, kTextPrimary, t);
-    draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.42f, tint);
+    draw_vec_icon(dl, icon, ImVec2(p.x + size * 0.5f, p.y + size * 0.5f), size * 0.50f, tint);
     if (hovered && tip && tip[0])
         ImGui::SetTooltip("%s", tip);
     return clicked;
@@ -3240,7 +3231,7 @@ bool window_ctrl_btn(const char* id, vec_icon icon, float size, float scale, boo
 
 float nav_btn_width(const char* label, float scale)
 {
-    return 12.0f * scale * 2.0f + 15.0f * scale + 7.0f * scale + ImGui::CalcTextSize(label).x;
+    return 12.0f * scale * 2.0f + 17.0f * scale + 7.0f * scale + ImGui::CalcTextSize(label).x;
 }
 
 bool nav_pill_btn(const char* id, bool atlas, int atlas_icon, vec_icon v_icon, const char* label, float height,
@@ -3249,7 +3240,7 @@ bool nav_pill_btn(const char* id, bool atlas, int atlas_icon, vec_icon v_icon, c
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float pad = 12.0f * scale;
-    const float icon_sz = 15.0f * scale;
+    const float icon_sz = 17.0f * scale;
     const float gap = 7.0f * scale;
     const ImVec2 ts = ImGui::CalcTextSize(label);
     const float w = pad * 2.0f + icon_sz + gap + ts.x;
@@ -3264,7 +3255,7 @@ bool nav_pill_btn(const char* id, bool atlas, int atlas_icon, vec_icon v_icon, c
     if (atlas)
         draw_atlas_icon(atlas_icon, c, icon_sz, tint);
     else
-        draw_vec_icon(dl, v_icon, c, icon_sz * 0.92f, tint);
+        draw_vec_icon(dl, v_icon, c, icon_sz * 0.95f, tint);
     dl->AddText(ImVec2(p.x + pad + icon_sz + gap, p.y + (height - ts.y) * 0.5f), tint, label);
     return clicked;
 }
@@ -5330,7 +5321,7 @@ bool explorer_tool_button(const char* id, const char* label, int icon_tool, bool
     using namespace ImGui;
     ImDrawList* dl = GetWindowDrawList();
     const ImVec2 p = GetCursorScreenPos();
-    const float icon_sz = 16.0f * scale;
+    const float icon_sz = 17.0f * scale;
     const float pad = 11.0f * scale;
     const float gap = 7.0f * scale;
     const float h = 30.0f * scale;
@@ -6015,7 +6006,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         ImVec2(cx + 17.0f * scale, t_org.y + (tabstrip_h + 18.0f * scale) * 0.5f),
                                         IM_COL32(255, 255, 255, static_cast<int>(18 * x_t)), 5.0f * scale);
                                 draw_vec_icon(tdl, vec_icon::close,
-                                              ImVec2(cx + 9.0f * scale, t_org.y + tabstrip_h * 0.5f), 10.0f * scale,
+                                              ImVec2(cx + 9.0f * scale, t_org.y + tabstrip_h * 0.5f), 11.0f * scale,
                                               mix_color(kTextMuted, kTextPrimary, x_t));
                             }
 
@@ -6034,7 +6025,7 @@ void module::core::graphics::ui::c_ui::draw()
                             tdl->AddRectFilled(add_p, ImVec2(add_p.x + add_w, add_p.y + tab_h),
                                                IM_COL32(255, 255, 255, static_cast<int>(8 * add_t)), 8.0f * scale);
                         draw_atlas_icon(ICON_PLUS, ImVec2(add_p.x + add_w * 0.5f, add_p.y + tab_h * 0.5f),
-                                        12.0f * scale, mix_color(kTextMuted, kTextPrimary, add_t));
+                                        13.0f * scale, mix_color(kTextMuted, kTextPrimary, add_t));
 
                         if (tab_to_close != -1)
                             close_tab(tab_to_close);
@@ -8780,7 +8771,7 @@ void module::core::graphics::ui::c_ui::draw()
                     sdl->AddRectFilled(s_min, s_max, kInputBg, 8.0f * scale);
                     sdl->AddRect(s_min, s_max, kBorder, 8.0f * scale);
                     draw_vec_icon(sdl, vec_icon::search, ImVec2(s_min.x + 13.0f * scale, (s_min.y + s_max.y) * 0.5f),
-                                  11.0f * scale, kTextMuted);
+                                  12.0f * scale, kTextMuted);
                     SetCursorScreenPos(ImVec2(s_min.x + 27.0f * scale, s_min.y + (search_h - GetFrameHeight()) * 0.5f));
                     PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f * scale);
                     PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));

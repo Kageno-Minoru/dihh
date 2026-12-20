@@ -604,6 +604,33 @@ bool module::core::graphics::c_graphics::initialize_imgui()
 
     style.ScaleAllSizes(dpi_scale);
 
+    // One texture for the whole Solar bold-duotone icon set. Rendered once by
+    // tools/generate_solar_icons.py; the module never needs a font or network.
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = (UINT)ui::icon_atlas_width;
+        desc.Height = (UINT)ui::icon_atlas_height;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA data{};
+        data.pSysMem = ui::icon_atlas_rgba;
+        data.SysMemPitch = (UINT)ui::icon_atlas_width * 4;
+
+        ID3D11Texture2D* texture = nullptr;
+        if (SUCCEEDED(d3d11_device->CreateTexture2D(&desc, &data, &texture)))
+        {
+            ID3D11ShaderResourceView* view = nullptr;
+            if (SUCCEEDED(d3d11_device->CreateShaderResourceView(texture, nullptr, &view)))
+                ui::c_ui::icon_atlas = view;
+            texture->Release();
+        }
+    }
+
     ui::c_ui::initialize();
 
     return true;
