@@ -6454,8 +6454,9 @@ void module::core::graphics::ui::c_ui::draw()
 
                                 bool mcp_enabled = FeatureGates::McpEnabled();
                                 const bool mcp_up = Mcp::IsRunning();
-                                const std::string mcp_desc = mcp_up ? "Listening on " + Mcp::Url()
-                                                                    : "Local MCP endpoint so AI tools can use this client";
+                                const std::string mcp_desc = mcp_up
+                                                                 ? "Listening on " + Mcp::Url()
+                                                                 : "Local MCP endpoint so AI tools can use this client";
                                 if (toggle_row("##set_mcp", "MCP server", mcp_desc.c_str(), &mcp_enabled, ry, false))
                                     FeatureGates::SetMcpEnabled(mcp_enabled);
                                 ry += row_h;
