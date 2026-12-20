@@ -382,6 +382,16 @@ bool RestoreNamecallAtom(lua_State* L)
         NamecallFrames.erase(found);
         return false;
     }
+    {
+        // A nested namecall can enter the restored __namecall target while the
+        // outer hooked namecall is still on the stack. The VM has just placed
+        // the inner call's atom on L; do not overwrite it with the outer one.
+        const int depth = int(L->ci - L->base_ci);
+        const auto& top = frames.back();
+        if (top.Depth < depth && L->namecall && L->ci && L->ci->func && ttisfunction(L->ci->func) &&
+            clvalue(L->ci->func) == top.Target)
+            return false;
+    }
     L->namecall = frames.back().Atom;
     return true;
 }
