@@ -111,7 +111,7 @@ require(['vs/editor/editor.main'], function(){
   ed.onDidChangeModelContent(function(){
     if(suppress) return;
     clearTimeout(timer);
-    timer=setTimeout(function(){ post({type:'text', value:ed.getValue()}); }, 60);
+    timer=setTimeout(function(){ post({type:'text', value:ed.getValue()}); }, 180);
   });
   ed.onDidChangeCursorPosition(function(e){ post({type:'cursor', line:e.position.lineNumber, col:e.position.column}); });
   post({type:'ready'});

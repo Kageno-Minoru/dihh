@@ -17,6 +17,7 @@ constexpr uint32_t RgbaU32(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 }
 
 constexpr DWORD kMaxLogBytes = 5u * 1024u * 1024u;
+constexpr unsigned kFlushEveryNWrites = 64u;
 
 int ClampFormattedLength(int formatted, size_t bufferSize)
 {
@@ -133,26 +134,31 @@ void LogManager::add_log(const std::string& msg, uint32_t color)
 {
     std::lock_guard<std::mutex> lk(mtx);
     entries.push_back({msg, color, true});
-    version.fetch_add(1, std::memory_order_relaxed);
-    if (entries.size() > 5000)
-        entries.erase(entries.begin(), entries.begin() + 1000);
+    while (entries.size() > kMaxEntries)
+        entries.pop_front();
+    version.fetch_add(1, std::memory_order_release);
 }
 
 void LogManager::clear_log_info()
 {
     std::lock_guard<std::mutex> lk(mtx);
     entries.clear();
-    version.fetch_add(1, std::memory_order_relaxed);
+    cached.reset();
+    version.fetch_add(1, std::memory_order_release);
 }
 
 std::shared_ptr<const std::vector<LogEntry>> LogManager::snapshot()
 {
+    const uint64_t current = version.load(std::memory_order_acquire);
     std::lock_guard<std::mutex> lk(mtx);
-    const uint64_t current = version.load(std::memory_order_relaxed);
-    if (!cached || current != cached_version)
+    if (!cached || current != cached_version.load(std::memory_order_relaxed))
     {
-        cached = std::make_shared<const std::vector<LogEntry>>(entries);
-        cached_version = current;
+        auto copy = std::make_shared<std::vector<LogEntry>>();
+        copy->reserve(entries.size());
+        for (const auto& entry : entries)
+            copy->push_back(entry);
+        cached = std::move(copy);
+        cached_version.store(current, std::memory_order_release);
     }
     return cached;
 }
@@ -250,8 +256,11 @@ void Write(const char* text, int length)
 
         DWORD written = 0;
         WriteFile(state.handle, text, static_cast<DWORD>(length), &written, nullptr);
-        FlushFileBuffers(state.handle);
-        state.pendingWrites = 0;
+        if (++state.pendingWrites >= kFlushEveryNWrites)
+        {
+            FlushFileBuffers(state.handle);
+            state.pendingWrites = 0;
+        }
     }
     LeaveCriticalSection(&state.lock);
 }

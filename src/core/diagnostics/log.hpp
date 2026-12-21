@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -31,11 +32,12 @@ class LogManager
     std::shared_ptr<const std::vector<LogEntry>> snapshot();
 
   private:
-    std::vector<LogEntry> entries;
+    static constexpr size_t kMaxEntries = 5000;
+    std::deque<LogEntry> entries;
     std::shared_ptr<const std::vector<LogEntry>> cached;
     std::mutex mtx;
     std::atomic<uint64_t> version{0};
-    uint64_t cached_version = 0;
+    std::atomic<uint64_t> cached_version{0};
 };
 
 extern LogManager log_mgr;

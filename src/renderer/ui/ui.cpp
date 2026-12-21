@@ -813,6 +813,64 @@ std::filesystem::path get_tabs_state_path()
     return {};
 }
 
+static std::atomic<bool> g_tabs_save_in_flight{false};
+
+void save_editor_tabs_async()
+{
+    bool expected = false;
+    if (!g_tabs_save_in_flight.compare_exchange_strong(expected, true))
+        return;
+
+    const auto path = get_tabs_state_path();
+    if (path.empty())
+    {
+        g_tabs_save_in_flight.store(false);
+        return;
+    }
+
+    struct TabSnapshot
+    {
+        std::string name;
+        std::string content;
+    };
+    std::vector<TabSnapshot> snapshot;
+    snapshot.reserve(module::core::graphics::ui::c_ui::editor_tabs.size());
+    for (const auto& tab : module::core::graphics::ui::c_ui::editor_tabs)
+        snapshot.push_back({tab.name, tab.editor.GetText()});
+    const int active = module::core::graphics::ui::c_ui::active_tab;
+    g_tabs_dirty = false;
+
+    std::thread([path, active, snap = std::move(snapshot)]() {
+        try
+        {
+            nlohmann::json root;
+            root["active_tab"] = active;
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& tab : snap)
+            {
+                nlohmann::json item;
+                item["name"] = tab.name;
+                item["content"] = tab.content;
+                arr.push_back(std::move(item));
+            }
+            root["tabs"] = std::move(arr);
+
+            std::error_code ec;
+            std::filesystem::create_directories(path.parent_path(), ec);
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            if (out)
+            {
+                const std::string dumped = root.dump();
+                out.write(dumped.data(), static_cast<std::streamsize>(dumped.size()));
+            }
+        }
+        catch (...)
+        {
+        }
+        g_tabs_save_in_flight.store(false);
+    }).detach();
+}
+
 void save_editor_tabs_now()
 {
     const auto path = get_tabs_state_path();
@@ -858,7 +916,7 @@ void maybe_autosave_editor_tabs()
     if (!g_tabs_dirty)
         return;
     if (std::chrono::steady_clock::now() - g_tabs_dirty_since >= std::chrono::milliseconds(1500))
-        save_editor_tabs_now();
+        save_editor_tabs_async();
 }
 
 bool load_editor_tabs_from_disk()
@@ -6257,6 +6315,10 @@ void module::core::graphics::ui::c_ui::draw()
                         monaco::EnsureStarted();
                         if (c_graphics::show_ui && can_run && monaco::Ready())
                         {
+                            static int s_last_synced_tab = -1;
+                            static bool s_needs_monaco_push = true;
+                            static uint64_t s_last_synced_tab_count = 0;
+
                             // Monaco owns the view; the TextEditor keeps the buffer
                             // so every caller of GetText() keeps working.
                             std::string incoming;
@@ -6264,7 +6326,14 @@ void module::core::graphics::ui::c_ui::draw()
                             {
                                 editor_tabs[active_tab].editor.SetText(incoming);
                                 mark_tabs_dirty();
+                                s_last_synced_tab = active_tab;
+                                s_last_synced_tab_count = editor_tabs.size();
+                                s_needs_monaco_push = false;
                             }
+                            if (s_last_synced_tab != active_tab ||
+                                s_last_synced_tab_count != editor_tabs.size() ||
+                                s_needs_monaco_push ||
+                                editor_tabs[active_tab].editor.IsTextChanged())
                             {
                                 // TextEditor::GetText() returns the lines joined
                                 // by '\n' plus one extra trailing '\n' (its end
@@ -6275,6 +6344,9 @@ void module::core::graphics::ui::c_ui::draw()
                                 if (!outgoing.empty() && outgoing.back() == '\n')
                                     outgoing.pop_back();
                                 monaco::PushText(outgoing);
+                                s_last_synced_tab = active_tab;
+                                s_last_synced_tab_count = editor_tabs.size();
+                                s_needs_monaco_push = false;
                             }
                             // The WebView is its own layered window over this
                             // rectangle (composited by DWM), so nothing is

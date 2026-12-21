@@ -117,6 +117,7 @@ struct ImmediateCmd
 
 static std::vector<ImmediateCmd> g_PendingCmds;
 static std::vector<ImmediateCmd> g_SubmittedCmds;
+static std::atomic<bool> g_HasSubmittedCmds{false};
 static std::mutex g_CmdMutex;
 
 struct ImmediateDrawListProxy
@@ -730,6 +731,7 @@ void ClearAll()
         std::lock_guard<std::mutex> lk(g_CmdMutex);
         g_PendingCmds.clear();
         g_SubmittedCmds.clear();
+        g_HasSubmittedCmds.store(false, std::memory_order_release);
     }
 }
 
@@ -747,6 +749,7 @@ void Render(lua_State* L)
         {
             std::lock_guard<std::mutex> clk(g_CmdMutex);
             g_SubmittedCmds.clear();
+        g_HasSubmittedCmds.store(false, std::memory_order_release);
             return;
         }
         snapshot = g_PaintCallbacks;
@@ -804,6 +807,7 @@ void Render(lua_State* L)
     {
         std::lock_guard<std::mutex> clk(g_CmdMutex);
         g_SubmittedCmds.swap(g_PendingCmds);
+        g_HasSubmittedCmds.store(!g_SubmittedCmds.empty(), std::memory_order_release);
         g_PendingCmds.clear();
     }
 }
@@ -812,6 +816,9 @@ void RenderOverlay()
 {
     g_ScreenWidth = (int)ImGui::GetIO().DisplaySize.x;
     g_ScreenHeight = (int)ImGui::GetIO().DisplaySize.y;
+
+    if (!g_HasSubmittedCmds.load(std::memory_order_acquire))
+        return;
 
     std::vector<ImmediateCmd> cmds;
     {
